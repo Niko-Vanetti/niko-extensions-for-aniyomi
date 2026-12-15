@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.animeextension.es.metroseries
 
 import android.app.Application
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
@@ -16,6 +17,7 @@ import eu.kanade.tachiyomi.lib.fastreamextractor.FastreamExtractor
 import eu.kanade.tachiyomi.lib.filemoonextractor.FilemoonExtractor
 import eu.kanade.tachiyomi.lib.mp4uploadextractor.Mp4uploadExtractor
 import eu.kanade.tachiyomi.lib.streamwishextractor.StreamWishExtractor
+import eu.kanade.tachiyomi.lib.universalextractor.UniversalExtractor
 import eu.kanade.tachiyomi.lib.upstreamextractor.UpstreamExtractor
 import eu.kanade.tachiyomi.lib.voeextractor.VoeExtractor
 import eu.kanade.tachiyomi.lib.youruploadextractor.YourUploadExtractor
@@ -28,6 +30,9 @@ import okhttp3.Response
 import org.jsoup.nodes.Element
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 class MetroSeries : ConfigurableAnimeSource, AnimeHttpSource() {
 
@@ -44,6 +49,7 @@ class MetroSeries : ConfigurableAnimeSource, AnimeHttpSource() {
     }
 
     companion object {
+        private const val SERVER_TIMEOUT_MS = 25_000L
         private const val PREF_LANGUAGE_KEY = "preferred_language"
         private const val PREF_LANGUAGE_DEFAULT = "[LAT]"
         private val LANGUAGE_LIST = arrayOf("[LAT]", "[SUB]", "[CAST]")
@@ -172,56 +178,68 @@ class MetroSeries : ConfigurableAnimeSource, AnimeHttpSource() {
 
     override fun videoListParse(response: Response): List<Video> {
         val document = response.asJsoup()
-        val videoList = mutableListOf<Video>()
-        document.select(".aa-tbs-video a").forEach {
-            val prefix = runCatching {
-                val lang = it.select(".server").text().lowercase()
-                when {
-                    lang.contains("latino") -> "[LAT]"
-                    lang.contains("castellano") -> "[CAST]"
-                    lang.contains("sub") || lang.contains("vose") -> "[SUB]"
-                    else -> ""
-                }
-            }.getOrDefault("")
+        val servers = document.select(".aa-tbs-video a").map { link ->
+            val lang = link.select(".server").text().lowercase()
+            val prefix = when {
+                lang.contains("latino") -> "[LAT]"
+                lang.contains("castellano") -> "[CAST]"
+                lang.contains("sub") || lang.contains("vose") -> "[SUB]"
+                else -> ""
+            }
+            val ide = link.attr("href")
+            val src = document.select("$ide iframe").attr("data-src").replace("#038;", "&").replace("&amp;", "&")
+            prefix to src
+        }.filter { it.second.isNotBlank() }
+        Log.d("MetroFix", "videoListParse opciones=${servers.size}")
 
-            val ide = it.attr("href")
-            var src = document.select("$ide iframe").attr("data-src").replace("#038;", "&").replace("&amp;", "")
+        val pool = Executors.newFixedThreadPool(servers.size.coerceIn(1, 8))
+        val futures = servers.map { (prefix, src) -> pool.submit<List<Video>> { videosFromEmbed(src, prefix) } }
+        val deadline = System.currentTimeMillis() + SERVER_TIMEOUT_MS
+        val videos = futures.flatMapIndexed { i, future ->
             try {
-                if (src.contains("metro")) {
-                    src = client.newCall(GET(src)).execute().asJsoup().selectFirst("iframe")?.attr("src") ?: ""
-                }
-
-                if (src.contains("fastream")) {
-                    if (src.contains("emb.html")) {
-                        val key = src.split("/").last()
-                        src = "https://fastream.to/embed-$key.html"
-                    }
-                    FastreamExtractor(client, headers).videosFromUrl(src, needsSleep = false, prefix = "$prefix Fastream:").also(videoList::addAll)
-                }
-                if (src.contains("upstream")) {
-                    UpstreamExtractor(client).videosFromUrl(src, prefix = "$prefix ").let { videoList.addAll(it) }
-                }
-                if (src.contains("yourupload")) {
-                    YourUploadExtractor(client).videoFromUrl(src, headers, prefix = "$prefix ").let { videoList.addAll(it) }
-                }
-                if (src.contains("voe")) {
-                    VoeExtractor(client, headers).videosFromUrl(src, prefix = "$prefix ").also(videoList::addAll)
-                }
-                if (src.contains("wishembed") || src.contains("streamwish") || src.contains("wish")) {
-                    StreamWishExtractor(client, headers).videosFromUrl(src) { "$prefix StreamWish:$it" }.also(videoList::addAll)
-                }
-                if (src.contains("mp4upload")) {
-                    Mp4uploadExtractor(client).videosFromUrl(src, headers, prefix = "$prefix ").let { videoList.addAll(it) }
-                }
-                if (src.contains("burst")) {
-                    BurstCloudExtractor(client).videoFromUrl(src, headers = headers, prefix = "$prefix ").let { videoList.addAll(it) }
-                }
-                if (src.contains("filemoon") || src.contains("moonplayer")) {
-                    FilemoonExtractor(client).videosFromUrl(src, headers = headers, prefix = "$prefix Filemoon:").let { videoList.addAll(it) }
-                }
-            } catch (_: Exception) {}
+                future.get((deadline - System.currentTimeMillis()).coerceAtLeast(1L), TimeUnit.MILLISECONDS)
+            } catch (e: TimeoutException) {
+                future.cancel(true)
+                Log.e("MetroFix", "${servers[i].second} timeout")
+                emptyList()
+            } catch (e: Exception) {
+                Log.e("MetroFix", "${servers[i].second} fallo: ${e.cause ?: e}")
+                emptyList()
+            }
         }
-        return videoList
+        pool.shutdownNow()
+        return videos.filter { it.videoUrl?.startsWith("http") == true }
+    }
+
+    private fun videosFromEmbed(start: String, prefix: String): List<Video> {
+        var src = start
+        if (src.contains("metro")) {
+            src = client.newCall(GET(src, headers)).execute().asJsoup().selectFirst("iframe")?.attr("src").orEmpty()
+        }
+        if (src.isBlank()) return emptyList()
+        val videos = try {
+            when {
+                src.contains("fastream") -> {
+                    if (src.contains("emb.html")) src = "https://fastream.to/embed-${src.split("/").last()}.html"
+                    FastreamExtractor(client, headers).videosFromUrl(src, needsSleep = false, prefix = "$prefix Fastream:")
+                }
+                src.contains("upstream") -> UpstreamExtractor(client).videosFromUrl(src, prefix = "$prefix ")
+                src.contains("yourupload") -> YourUploadExtractor(client).videoFromUrl(src, headers, prefix = "$prefix ")
+                src.contains("voe") -> VoeExtractor(client, headers).videosFromUrl(src, prefix = "$prefix ")
+                src.contains("wish") -> StreamWishExtractor(client, headers).videosFromUrl(src) { "$prefix StreamWish:$it" }
+                src.contains("mp4upload") -> Mp4uploadExtractor(client).videosFromUrl(src, headers, prefix = "$prefix ")
+                src.contains("burst") -> BurstCloudExtractor(client).videoFromUrl(src, headers = headers, prefix = "$prefix ")
+                src.contains("filemoon") || src.contains("moonplayer") -> FilemoonExtractor(client).videosFromUrl(src, headers = headers, prefix = "$prefix Filemoon:")
+                else -> emptyList()
+            }
+        } catch (e: Exception) {
+            Log.e("MetroFix", "$src extractor fallo: $e")
+            emptyList()
+        }.ifEmpty {
+            runCatching { UniversalExtractor(client).videosFromUrl(src, headers, prefix = "$prefix ") }.getOrDefault(emptyList())
+        }
+        Log.d("MetroFix", "$src -> ${videos.size} videos")
+        return videos
     }
 
     override fun List<Video>.sort(): List<Video> {

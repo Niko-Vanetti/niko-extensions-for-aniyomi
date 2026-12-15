@@ -15,6 +15,14 @@ class Mp4uploadExtractor(private val client: OkHttpClient) {
 
         val doc = client.newCall(GET(url, newHeaders)).execute().asJsoup()
 
+        // The current HTML5 player exposes its source directly. Older embeds still use player.src().
+        val media = doc.selectFirst("media-container video[src], video-player video source[src]")
+            ?.absUrl("src")
+            ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+        if (media != null) {
+            return listOf(Video(media, "${prefix}Mp4Upload$suffix", media, newHeaders))
+        }
+
         val script = doc.selectFirst("script:containsData(eval):containsData(p,a,c,k,e,d)")?.data()
             ?.let(JsUnpacker::unpackAndCombine)
             ?: doc.selectFirst("script:containsData(player.src)")?.data()

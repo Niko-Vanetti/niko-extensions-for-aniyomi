@@ -1,7 +1,7 @@
 ext {
     extName = 'HomeCine'
     extClass = '.HomeCine'
-    extVersionCode = 14
+    extVersionCode = 101
 }
 
 apply from: "$rootDir/common.gradle"

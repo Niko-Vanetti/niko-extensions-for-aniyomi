@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.animeextension.es.legionanime
 
 import android.app.Application
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.animeextension.es.legionanime.extractors.JkanimeExtractor
@@ -15,21 +16,27 @@ import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.ParsedAnimeHttpSource
 import eu.kanade.tachiyomi.lib.doodextractor.DoodExtractor
+import eu.kanade.tachiyomi.lib.downloadutils.withDownloadReconnect
 import eu.kanade.tachiyomi.lib.mp4uploadextractor.Mp4uploadExtractor
 import eu.kanade.tachiyomi.lib.okruextractor.OkruExtractor
+import eu.kanade.tachiyomi.lib.sendvidextractor.SendvidExtractor
 import eu.kanade.tachiyomi.lib.streamtapeextractor.StreamTapeExtractor
 import eu.kanade.tachiyomi.lib.streamwishextractor.StreamWishExtractor
+import eu.kanade.tachiyomi.lib.universalextractor.UniversalExtractor
 import eu.kanade.tachiyomi.lib.uqloadextractor.UqloadExtractor
 import eu.kanade.tachiyomi.lib.youruploadextractor.YourUploadExtractor
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.util.asJsoup
+import eu.kanade.tachiyomi.util.parallelFlatMapBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import okhttp3.Response
 import org.jsoup.nodes.Document
@@ -39,6 +46,10 @@ import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 class LegionAnime : ConfigurableAnimeSource, ParsedAnimeHttpSource() {
 
@@ -58,23 +69,42 @@ class LegionAnime : ConfigurableAnimeSource, ParsedAnimeHttpSource() {
 
     private val headers1 = headersBuilder().add("json", JSON_STRING).add("User-Agent", "android l3gi0n4N1mE %E6%9C%AC%E7%89%A9").build()
 
-    override fun animeDetailsRequest(anime: SAnime): Request = episodeListRequest(anime)
+    private object KeepCover
 
-    override fun animeDetailsParse(document: Document): SAnime {
+    override fun animeDetailsRequest(anime: SAnime): Request {
+        val request = episodeListRequest(anime)
+        if (!anime.initialized || anime.thumbnail_url.isNullOrBlank()) return request
+        return request.newBuilder().tag(KeepCover::class.java, KeepCover).build()
+    }
+
+    override fun animeDetailsParse(response: Response): SAnime {
+        val keepCover = response.request.tag(KeepCover::class.java) != null
+        return parseDetails(response.asJsoup(), keepCover)
+    }
+
+    override fun animeDetailsParse(document: Document): SAnime = parseDetails(document, false)
+
+    private fun parseDetails(document: Document, keepCover: Boolean): SAnime {
         val jsonResponse = json.decodeFromString<JsonObject>(document.body().text())["response"]!!.jsonObject
         val anime = jsonResponse["anime"]!!.jsonObject
         val studioId = anime["studios"]!!.jsonPrimitive.content.split(",")
         val studio = try { studioId.map { id -> STUDIOS_MAP.filter { it.value == id.toInt() }.keys.first() } } catch (e: Exception) { emptyList() }
-        val malid = anime["mal_id"]!!.jsonPrimitive.content
-        var thumb: String? = null
-
-        try {
-            val jikanResponse = client.newCall(GET("https://api.jikan.moe/v4/anime/$malid")).execute().asJsoup().body().text()
-            val jikanJson = json.decodeFromString<JsonObject>(jikanResponse)
-            val pictures = jikanJson["data"]!!.jsonObject["images"]!!.jsonObject["jpg"]!!.jsonObject
-            thumb = pictures["large_image_url"]!!.jsonPrimitive.content
-        } catch (_: Exception) {
-            // ignore
+        // An optional poster lookup must not block an episode refresh.
+        val malid = anime["mal_id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+        val thumb = if (keepCover || malid == null || malid <= 0) {
+            null
+        } else {
+            try {
+                val call = client.newCall(GET("https://api.jikan.moe/v4/anime/$malid"))
+                call.timeout().timeout(3, TimeUnit.SECONDS)
+                call.execute().use { response ->
+                    val data = json.decodeFromString<JsonObject>(response.body.string())
+                    data["data"]?.jsonObject?.get("images")?.jsonObject?.get("jpg")
+                        ?.jsonObject?.get("large_image_url")?.jsonPrimitive?.contentOrNull
+                }
+            } catch (_: Exception) {
+                null
+            }
         }
 
         return SAnime.create().apply {
@@ -82,7 +112,8 @@ class LegionAnime : ConfigurableAnimeSource, ParsedAnimeHttpSource() {
             if (thumb != null) {
                 thumbnail_url = thumb
             }
-            description = anime["synopsis"]!!.jsonPrimitive.content
+            // Si el sitio no manda sinopsis llega JsonNull y `.content` devolvia el texto "null"
+            description = anime["synopsis"]?.jsonPrimitive?.contentOrNull?.takeIf { it != "null" && it.isNotBlank() }
             genre = anime["genres"]!!.jsonPrimitive.content
             author = studio.joinToString { it.toString() }
             status = when (anime["status"]!!.jsonPrimitive.content) {
@@ -94,17 +125,19 @@ class LegionAnime : ConfigurableAnimeSource, ParsedAnimeHttpSource() {
     }
 
     override fun episodeListRequest(anime: SAnime): Request = GET(anime.url, headers1)
+
     override fun episodeListParse(response: Response): List<SEpisode> {
         val jsonResponse = json.decodeFromString<JsonObject>(response.asJsoup().body().text())
         val episodes = jsonResponse["response"]!!.jsonObject["episodes"]!!.jsonArray
+        return episodes.map { episodeFrom(it.jsonObject) }
+    }
 
-        return episodes.map {
-            SEpisode.create().apply {
-                name = "Episodio " + it.jsonObject["name"]!!.jsonPrimitive.content
-                url = "$baseUrl/v2/episode_links/${it.jsonObject["id"]!!.jsonPrimitive.content}"
-                date_upload = parseDate(it.jsonObject["release_date"]!!.jsonPrimitive.content)
-            }
-        }
+    private fun episodeFrom(obj: JsonObject): SEpisode = SEpisode.create().apply {
+        val number = obj["name"]!!.jsonPrimitive.content
+        name = "Episodio $number"
+        episode_number = number.toFloatOrNull() ?: 0F
+        url = "$baseUrl/v2/episode_links/${obj["id"]!!.jsonPrimitive.content}"
+        date_upload = parseDate(obj["release_date"]?.jsonPrimitive?.content.orEmpty())
     }
 
     override fun latestUpdatesRequest(page: Int): Request {
@@ -218,23 +251,37 @@ class LegionAnime : ConfigurableAnimeSource, ParsedAnimeHttpSource() {
     }
 
     override fun searchAnimeParse(response: Response): AnimesPage {
-        val responseJson = json.decodeFromString<JsonObject>(response.asJsoup().body().text())
-        try {
-            val animeArray = responseJson["response"]!!.jsonArray
-            return AnimesPage(
-                animeArray.map {
-                    val animeDetail = it.jsonObject
-                    val animeId = animeDetail["id"]!!.jsonPrimitive.content
-                    SAnime.create().apply {
-                        title = animeDetail["nombre"]!!.jsonPrimitive.content
-                        url = "$baseUrl/v1/episodes/$animeId"
-                        thumbnail_url = AIP.random() + animeDetail["img_url"]!!.jsonPrimitive.content
+        val directory = popularAnimeParse(response)
+        if (directory.animes.isEmpty()) return directory
+
+        val results = directory.animes.parallelFlatMapBlocking { anime ->
+            listOfNotNull(anime, latinVariant(anime))
+        }
+        return AnimesPage(results.distinctBy { it.url }, directory.animes.size == 24)
+    }
+
+    private fun latinVariant(anime: SAnime): SAnime? {
+        if (anime.title.endsWith(" Latino", ignoreCase = true)) return null
+
+        val latinId = runCatching {
+            client.newCall(episodeListRequest(anime)).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val detail = json.decodeFromString<JsonObject>(response.body.string())
+                detail["response"]?.jsonObject?.get("anime")?.jsonObject
+                    ?.get("lang")?.jsonPrimitive?.contentOrNull
+                    ?.split(',')?.firstNotNullOfOrNull { entry ->
+                        entry.trim().takeIf { it.startsWith("LAT-") }
+                            ?.removePrefix("LAT-")?.toIntOrNull()?.takeIf { it > 0 }
                     }
-                },
-                false,
-            )
-        } catch (e: Exception) {
-            return AnimesPage(emptyList(), false)
+            }
+        }.getOrNull() ?: return null
+
+        val latinUrl = "$baseUrl/v1/episodes/$latinId"
+        if (latinUrl == anime.url) return null
+        return SAnime.create().apply {
+            title = "${anime.title} Latino"
+            url = latinUrl
+            thumbnail_url = anime.thumbnail_url
         }
     }
 
@@ -249,102 +296,83 @@ class LegionAnime : ConfigurableAnimeSource, ParsedAnimeHttpSource() {
 
     override fun videoListParse(response: Response): List<Video> {
         val jsonResponse = json.decodeFromString<JsonObject>(response.asJsoup().body().text())
-        val responseArray = jsonResponse["response"]!!.jsonObject
-        val players = responseArray["players"]!!.jsonArray
-        val videoList = mutableListOf<Video>()
-        players.forEach {
-            val server = it.jsonObject["option"]!!.jsonPrimitive.content
-            val preUrl = it.jsonObject["name"]!!.jsonPrimitive.content
+        val players = jsonResponse["response"]!!.jsonObject["players"]!!.jsonArray
 
+        val servers = players.mapNotNull {
+            val server = it.jsonObject["option"]?.jsonPrimitive?.content ?: return@mapNotNull null
+            val preUrl = it.jsonObject["name"]?.jsonPrimitive?.content ?: return@mapNotNull null
             val url = if (preUrl.startsWith("F-")) {
                 preUrl.substringAfter("-")
             } else {
                 preUrl.substringAfter("-").reversed()
             }
-            videoList.addAll(parseExtractors(url, server))
+            server to url
+        }.filter { (_, url) ->
+            url.startsWith("http") && unsupportedHosts.none { it in url.lowercase() }
         }
+        Log.d("LegionFix", "videoListParse servidores=${servers.size}")
 
-        return videoList.filter { it.url.contains("http") }
+        // Cada servidor corre en su propio hilo con tiempo limite global: uno colgado o roto
+        // no puede bloquear ni vaciar la lista completa.
+        val executor = Executors.newFixedThreadPool(servers.size.coerceIn(1, 10))
+        try {
+            val tasks = servers.map { (server, url) ->
+                Triple(server, url, executor.submit(Callable { parseExtractors(url, server) }))
+            }
+            val deadline = System.currentTimeMillis() + SERVER_TIMEOUT_MS
+            return tasks.flatMap { (server, url, future) ->
+                try {
+                    val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(1)
+                    future.get(remaining, TimeUnit.MILLISECONDS)
+                        .filter { it.videoUrl?.startsWith("http") == true }
+                        .map(Video::withDownloadReconnect)
+                        .also { Log.d("LegionFix", "$server ($url) -> ${it.size} videos") }
+                } catch (e: TimeoutException) {
+                    future.cancel(true)
+                    Log.e("LegionFix", "$server ($url) timeout")
+                    emptyList()
+                } catch (e: Exception) {
+                    Log.e("LegionFix", "$server ($url) fallo: ${e.cause ?: e}")
+                    emptyList()
+                }
+            }
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    // mega va cifrado y gofile protege su API con JS ofuscado: no se pueden usar
+    private val unsupportedHosts = listOf("mega.nz", "mega.io", "gofile")
+
+    private val doodRegex = Regex("dood|playmogo|dsvplay|d000d|d0000d|ds2play|ds2video|dooood|vide0")
+
+    private fun isDirectMedia(url: String): Boolean {
+        val path = url.substringBefore("?").lowercase()
+        return path.endsWith(".mp4") || path.endsWith(".m3u8") || path.endsWith(".mkv") || path.endsWith(".class")
     }
 
     private fun parseExtractors(url: String, server: String): List<Video> {
+        val host = url.toHttpUrlOrNull()?.host?.lowercase().orEmpty()
+        val prefix = "$server - "
         return when {
-            url.contains("streamwish") -> StreamWishExtractor(client, headers).videosFromUrl(url, prefix = "StreamWish")
-            url.contains("mediafire") -> {
-                val video = MediaFireExtractor(client).getVideoFromUrl(url, server)
-                if (video != null) {
-                    listOf(video)
-                } else {
-                    emptyList()
-                }
+            "mediafire" in host -> MediaFireExtractor(client, headers).videosFromUrl(url, prefix)
+            "streamwish" in url -> StreamWishExtractor(client, headers).videosFromUrl(url, prefix = "StreamWish")
+            "streamtape" in host -> StreamTapeExtractor(client).videosFromUrl(url, server)
+            "jkanime" in url -> listOfNotNull(JkanimeExtractor(client).getDesuFromUrl(url))
+            "/stream/amz.php?" in url -> {
+                val video = JkanimeExtractor(client).amazonExtractor(url)
+                if (video.isNotBlank()) listOf(Video(video, server, video)) else emptyList()
             }
-            url.contains("streamtape") -> {
-                val video = StreamTapeExtractor(client).videoFromUrl(url, server)
-                if (video != null) {
-                    listOf(video)
-                } else {
-                    emptyList()
-                }
-            }
-            url.contains("jkanime") -> {
-                val video = JkanimeExtractor(client).getDesuFromUrl(url)
-                if (video != null) {
-                    listOf(video)
-                } else {
-                    emptyList()
-                }
-            }
-            url.contains("/stream/amz.php?") -> {
-                try {
-                    val video = JkanimeExtractor(client).amazonExtractor(url)
-                    if (video.isNotBlank()) {
-                        listOf(Video(video, server, video))
-                    } else {
-                        emptyList()
-                    }
-                } catch (_: Exception) {
-                    emptyList()
-                }
-            }
-            url.contains("yourupload") -> {
-                YourUploadExtractor(client).videoFromUrl(url, headers)
-            }
-            url.contains("mp4upload") -> {
-                Mp4uploadExtractor(client).videosFromUrl(url, headers)
-            }
-            url.contains("dood") -> {
-                try {
-                    val video = DoodExtractor(client).videoFromUrl(url)
-                    if (video != null) {
-                        listOf(video)
-                    } else {
-                        emptyList()
-                    }
-                } catch (_: Exception) {
-                    emptyList()
-                }
-            }
-            url.contains("ok.ru") -> {
-                OkruExtractor(client).videosFromUrl(url)
-            }
-            url.contains("flvvideo") && (url.endsWith(".m3u8") || url.endsWith(".mp4")) -> {
-                if (url.contains("http")) {
-                    listOf(Video(url, "VideoFLV", url))
-                } else {
-                    emptyList()
-                }
-            }
-            url.contains("cdnlat4animecen") && (url.endsWith(".class") || url.endsWith(".m3u8") || url.endsWith(".mp4")) -> {
-                if (url.contains("http")) {
-                    listOf(Video(url, "AnimeCen", url))
-                } else {
-                    emptyList()
-                }
-            }
-            url.contains("uqload") -> {
-                UqloadExtractor(client).videosFromUrl(url)
-            }
-            else -> emptyList()
+            "yourupload" in host -> YourUploadExtractor(client).videoFromUrl(url, headers, prefix = prefix)
+            "mp4upload" in host -> Mp4uploadExtractor(client).videosFromUrl(url, headers, prefix = prefix)
+            doodRegex.containsMatchIn(host) -> listOfNotNull(DoodExtractor(client).videoFromUrl(url, prefix + "DoodStream"))
+            "ok.ru" in host -> OkruExtractor(client).videosFromUrl(url, prefix)
+            "uqload" in host -> UqloadExtractor(client).videosFromUrl(url, prefix)
+            "sendvid" in host -> SendvidExtractor(client, headers).videosFromUrl(url, prefix)
+            // MP4 / m3u8 directo (cdnfastla, flvvideo, cdnlat4animecen, ...)
+            isDirectMedia(url) -> listOf(Video(url, prefix + host.substringBefore('.').ifEmpty { "Directo" }, url))
+            // Resto de reproductores: igual que la app, se abre la pagina y se captura el video de la red
+            else -> UniversalExtractor(client).videosFromUrl(url, headers, prefix = prefix)
         }
     }
 
@@ -420,21 +448,25 @@ class LegionAnime : ConfigurableAnimeSource, ParsedAnimeHttpSource() {
         screen.addPreference(videoQualityPref)
     }
 
-    private fun List<Video>.sortIfContains(item: String): List<Video> {
-        val newList = mutableListOf<Video>()
-        for (video in this) {
-            if (item in video.quality) {
-                newList.add(0, video)
-            } else {
-                newList.add(video)
-            }
+    // El descargador usa el primer enlace. YourUpload admite retomar la descarga por rangos.
+    private fun speedRank(video: Video): Int {
+        val q = video.quality.lowercase()
+        return when {
+            "yourupload" in q -> 0
+            "mediafire" in q -> 1
+            isDirectMedia(video.videoUrl.orEmpty()) -> 2
+            "dood" in q -> 3
+            "mp4upload" in q -> 6
+            "okru" in q || "ok.ru" in q -> 4
+            else -> 5
         }
-        return newList
     }
 
     override fun List<Video>.sort(): List<Video> {
-        val quality = preferences.getString("preferred_quality", "desu")!!
-        return sortIfContains(quality)
+        val quality = preferences.getString("preferred_quality", "Desu")!!
+        return sortedWith(
+            compareBy<Video> { speedRank(it) }.thenByDescending { quality in it.quality },
+        )
     }
 
     private fun parseDate(dateStr: String): Long {
@@ -442,6 +474,7 @@ class LegionAnime : ConfigurableAnimeSource, ParsedAnimeHttpSource() {
             .getOrNull() ?: 0L
     }
     companion object {
+        private const val SERVER_TIMEOUT_MS = 30_000L
         private val DATE_FORMATTER by lazy {
             SimpleDateFormat("dd-MM-yyyy", Locale.ENGLISH)
         }

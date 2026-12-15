@@ -30,6 +30,9 @@ import okhttp3.Response
 import org.jsoup.nodes.Element
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 class Zonaleros : ConfigurableAnimeSource, AnimeHttpSource() {
 
@@ -46,6 +49,8 @@ class Zonaleros : ConfigurableAnimeSource, AnimeHttpSource() {
     }
 
     companion object {
+        private const val SERVER_TIMEOUT_MS = 30_000L
+
         private const val PREF_QUALITY_KEY = "preferred_quality"
         private const val PREF_QUALITY_DEFAULT = "1080"
         private val QUALITY_LIST = arrayOf("1080", "720", "480", "360")
@@ -180,19 +185,32 @@ class Zonaleros : ConfigurableAnimeSource, AnimeHttpSource() {
 
         val scriptServerList = serverDocument.selectFirst("script:containsData(var video)")?.data() ?: return emptyList()
 
-        val videoList = mutableListOf<Video>()
-        fetchUrls(scriptServerList).filter { it.contains("anomizador", true) }.forEach {
-            try {
-                val realUrl = client.newCall(GET(it)).execute()
-                    .networkResponse.toString()
-                    .substringAfter("url=")
-                    .substringBefore("}")
-                serverVideoResolver(realUrl).also(videoList::addAll)
-            } catch (e: Exception) {
-                Log.i("bruh e", e.toString())
+        val links = fetchUrls(scriptServerList).filter { it.contains("anomizador", true) }
+        Log.d("ZoneFix", "videoListParse enlaces=${links.size}")
+        val pool = Executors.newFixedThreadPool(links.size.coerceIn(1, 8))
+        val futures = links.map { link ->
+            pool.submit<List<Video>> {
+                val realUrl = client.newCall(GET(link)).execute().use {
+                    it.networkResponse.toString().substringAfter("url=").substringBefore("}")
+                }
+                serverVideoResolver(realUrl).also { Log.d("ZoneFix", "$realUrl -> ${it.size} videos") }
             }
         }
-        return videoList
+        val deadline = System.currentTimeMillis() + SERVER_TIMEOUT_MS
+        val videoList = futures.flatMapIndexed { index, future ->
+            try {
+                future.get((deadline - System.currentTimeMillis()).coerceAtLeast(1L), TimeUnit.MILLISECONDS)
+            } catch (e: TimeoutException) {
+                future.cancel(true)
+                Log.e("ZoneFix", "${links[index]} timeout")
+                emptyList()
+            } catch (e: Exception) {
+                Log.e("ZoneFix", "${links[index]} fallo: ${e.cause ?: e}")
+                emptyList()
+            }
+        }
+        pool.shutdownNow()
+        return videoList.filter { it.videoUrl?.startsWith("http") == true }
     }
 
     private fun fetchUrls(text: String?): List<String> {

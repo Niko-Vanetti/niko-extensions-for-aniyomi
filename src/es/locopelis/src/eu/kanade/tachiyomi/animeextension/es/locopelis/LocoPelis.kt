@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.animeextension.es.locopelis
 
 import android.app.Application
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
@@ -12,12 +13,17 @@ import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.ParsedAnimeHttpSource
 import eu.kanade.tachiyomi.lib.doodextractor.DoodExtractor
+import eu.kanade.tachiyomi.lib.filemoonextractor.FilemoonExtractor
 import eu.kanade.tachiyomi.lib.okruextractor.OkruExtractor
 import eu.kanade.tachiyomi.lib.streamhidevidextractor.StreamHideVidExtractor
 import eu.kanade.tachiyomi.lib.streamtapeextractor.StreamTapeExtractor
+import eu.kanade.tachiyomi.lib.streamwishextractor.StreamWishExtractor
+import eu.kanade.tachiyomi.lib.universalextractor.UniversalExtractor
+import eu.kanade.tachiyomi.lib.voeextractor.VoeExtractor
 import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.util.asJsoup
-import eu.kanade.tachiyomi.util.parallelCatchingFlatMapBlocking
+import okhttp3.FormBody
 import okhttp3.Request
 import okhttp3.Response
 import org.jsoup.nodes.Document
@@ -25,6 +31,9 @@ import org.jsoup.nodes.Element
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.text.SimpleDateFormat
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 class LocoPelis : ConfigurableAnimeSource, ParsedAnimeHttpSource() {
 
@@ -41,13 +50,14 @@ class LocoPelis : ConfigurableAnimeSource, ParsedAnimeHttpSource() {
     }
 
     companion object {
+        private const val SERVER_TIMEOUT_MS = 30_000L
         private const val PREF_QUALITY_KEY = "preferred_quality"
         private const val PREF_QUALITY_DEFAULT = "1080"
         private val QUALITY_LIST = arrayOf("1080", "720", "480", "360")
 
         private const val PREF_SERVER_KEY = "preferred_server"
         private const val PREF_SERVER_DEFAULT = "DoodStream"
-        private val SERVER_LIST = arrayOf("Okru", "DoodStream", "StreamTape", "StreamHideVid")
+        private val SERVER_LIST = arrayOf("Okru", "DoodStream", "StreamTape", "StreamHideVid", "Voe", "Filemoon", "StreamWish")
 
         private val DATE_FORMATTER by lazy {
             SimpleDateFormat("yyyy-MM-dd")
@@ -89,20 +99,80 @@ class LocoPelis : ConfigurableAnimeSource, ParsedAnimeHttpSource() {
 
     override fun videoListParse(response: Response): List<Video> {
         val document = response.asJsoup()
-        return document.select(".tab_container .tab_content iframe").parallelCatchingFlatMapBlocking { iframe ->
-            with(iframe.attr("src")) {
-                when {
-                    contains("streamtape") || contains("stp") || contains("stape")
-                    -> StreamTapeExtractor(client).videosFromUrl(this, quality = "StreamTape")
-                    contains("doodstream") || contains("dood.") || contains("d000d") || contains("ds2play") || contains("doods.")
-                    -> DoodExtractor(client).videosFromUrl(this, "DoodStream")
-                    contains("ok.ru") || contains("okru") -> OkruExtractor(client).videosFromUrl(this)
-                    contains("vidhide") || contains("streamhide") || contains("guccihide") || contains("streamvid")
-                    -> StreamHideVidExtractor(client, headers).videosFromUrl(this)
-                    else -> emptyList()
-                }
+        val referer = response.request.url.toString()
+        val players = document.select(".tab_container .tab_content iframe")
+            .map { it.attr("data-src").ifBlank { it.attr("src") } }
+            .filter { it.isNotBlank() }
+            .map { it.replace("&amp;", "&") }
+        Log.d("LocoFix", "videoListParse reproductores=${players.size}")
+
+        val pool = Executors.newFixedThreadPool(players.size.coerceIn(1, 8))
+        val futures = players.map { player -> pool.submit<List<Video>> { videosFromPlayer(player, referer) } }
+        val deadline = System.currentTimeMillis() + SERVER_TIMEOUT_MS
+        val videos = futures.flatMapIndexed { i, future ->
+            try {
+                future.get((deadline - System.currentTimeMillis()).coerceAtLeast(1L), TimeUnit.MILLISECONDS)
+            } catch (e: TimeoutException) {
+                future.cancel(true)
+                Log.e("LocoFix", "${players[i]} timeout")
+                emptyList()
+            } catch (e: Exception) {
+                Log.e("LocoFix", "${players[i]} fallo: ${e.cause ?: e}")
+                emptyList()
             }
         }
+        pool.shutdownNow()
+        return videos.filter { it.videoUrl?.startsWith("http") == true }
+    }
+
+    // El reproductor del sitio es una pagina intermedia: su hash se canjea en /player/api.php por el enlace real.
+    private fun resolvePlayer(player: String, referer: String): String? {
+        if (!player.contains("player/index.php")) return player
+        val hash = player.substringAfter("h=").substringBefore("&")
+        val apiHeaders = headersBuilder().set("Referer", referer).set("Origin", baseUrl).build()
+        repeat(4) {
+            val body = FormBody.Builder().add("h", hash).build()
+            val text = client.newCall(POST("$baseUrl/player/api.php", apiHeaders, body)).execute().use { it.body.string() }
+            val json = runCatching { org.json.JSONObject(text) }.getOrNull() ?: return null
+            val url = json.optString("url")
+            if (json.optInt("status") == 2 && url.isBlank()) {
+                Thread.sleep(2000)
+            } else {
+                return url.takeIf { it.startsWith("http") }
+            }
+        }
+        return null
+    }
+
+    private fun videosFromPlayer(player: String, referer: String): List<Video> {
+        val src = resolvePlayer(player, referer)
+        if (src == null) {
+            Log.d("LocoFix", "$player -> sin enlace")
+            return emptyList()
+        }
+        val videos = try {
+            when {
+                src.contains("streamtape") || src.contains("stp") || src.contains("stape") ->
+                    StreamTapeExtractor(client).videosFromUrl(src, quality = "StreamTape")
+                src.contains("doodstream") || src.contains("dood.") || src.contains("d000d") || src.contains("ds2play") ||
+                    src.contains("doods.") || src.contains("playmogo") || src.contains("dsvplay") ->
+                    DoodExtractor(client).videosFromUrl(src, "DoodStream")
+                src.contains("ok.ru") || src.contains("okru") -> OkruExtractor(client).videosFromUrl(src)
+                src.contains("vidhide") || src.contains("streamhide") || src.contains("guccihide") || src.contains("streamvid") ->
+                    StreamHideVidExtractor(client, headers).videosFromUrl(src)
+                src.contains("voe") -> VoeExtractor(client, headers).videosFromUrl(src)
+                src.contains("filemoon") || src.contains("moonplayer") -> FilemoonExtractor(client).videosFromUrl(src, headers = headers)
+                src.contains("wish") -> StreamWishExtractor(client, headers).videosFromUrl(src)
+                else -> emptyList()
+            }
+        } catch (e: Exception) {
+            Log.e("LocoFix", "$src extractor fallo: $e")
+            emptyList()
+        }.ifEmpty {
+            runCatching { UniversalExtractor(client).videosFromUrl(src, headers, prefix = "") }.getOrDefault(emptyList())
+        }
+        Log.d("LocoFix", "$src -> ${videos.size} videos")
+        return videos
     }
 
     override fun videoListSelector() = throw UnsupportedOperationException()

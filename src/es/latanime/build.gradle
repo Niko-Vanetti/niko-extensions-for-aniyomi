@@ -1,22 +1,35 @@
 ext {
     extName = 'Latanime'
     extClass = '.Latanime'
-    extVersionCode = 32
+    extVersionCode = 108
 }
 
 apply from: "$rootDir/common.gradle"
 
+android.sourceSets.test.java.srcDirs = ['test']
+
+// Aniyomi supplies Kotlin. Packaging another copy breaks Pair values passed across the extension boundary.
+configurations.matching { it.name in ['debugRuntimeClasspath', 'releaseRuntimeClasspath'] }.configureEach {
+    exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib'
+    exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk7'
+    exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
+}
+
 dependencies {
+    implementation(project(':lib:download-utils'))
     implementation(project(':lib:uqload-extractor'))
     implementation(project(':lib:mp4upload-extractor'))
     implementation(project(':lib:yourupload-extractor'))
     implementation(project(':lib:okru-extractor'))
     implementation(project(':lib:dood-extractor'))
     implementation(project(':lib:voe-extractor'))
-    implementation(project(':lib:mixdrop-extractor'))
     implementation(project(':lib:streamwish-extractor'))
     implementation(project(':lib:filemoon-extractor'))
     implementation(project(':lib:vidguard-extractor'))
     implementation(project(':lib:universal-extractor'))
+    implementation(project(':lib:pixeldrain-extractor'))
+    implementation(project(':lib:playlist-utils'))
     implementation(libs.jsunpacker)
+    testImplementation(libs.okhttp)
+    testImplementation('junit:junit:4.13.2')
 }

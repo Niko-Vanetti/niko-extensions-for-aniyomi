@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.animeextension.es.animeav1
 
 import android.app.Application
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
@@ -11,23 +12,32 @@ import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import eu.kanade.tachiyomi.lib.downloadutils.withDownloadReconnect
 import eu.kanade.tachiyomi.lib.mp4uploadextractor.Mp4uploadExtractor
 import eu.kanade.tachiyomi.lib.pixeldrainextractor.PixelDrainExtractor
+import eu.kanade.tachiyomi.lib.streamhidevidextractor.StreamHideVidExtractor
+import eu.kanade.tachiyomi.lib.streamtapeextractor.StreamTapeExtractor
 import eu.kanade.tachiyomi.lib.streamwishextractor.StreamWishExtractor
 import eu.kanade.tachiyomi.lib.universalextractor.UniversalExtractor
 import eu.kanade.tachiyomi.lib.voeextractor.VoeExtractor
 import eu.kanade.tachiyomi.lib.youruploadextractor.YourUploadExtractor
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.util.asJsoup
-import eu.kanade.tachiyomi.util.parallelCatchingFlatMapBlocking
 import okhttp3.Request
 import okhttp3.Response
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
+/**
+ * AnimeAV1 ofrece cada episodio con servidores en doblaje (DUB) y subtitulado (SUB).
+ * Una sola fuente: los videos salen etiquetados [Doblado] / [Subtitulado] y el doblado va primero.
+ */
 class AnimeAv1 : ConfigurableAnimeSource, AnimeHttpSource() {
 
-    override val name = "AnimeAv1"
+    override val name = "AnimeAV1"
 
     override val baseUrl = "https://animeav1.com"
 
@@ -44,21 +54,19 @@ class AnimeAv1 : ConfigurableAnimeSource, AnimeHttpSource() {
         private const val PREF_QUALITY_DEFAULT = "1080"
         private val QUALITY_LIST = arrayOf("1080", "720", "480", "360")
 
-        private const val PREF_LANG_KEY = "preferred_language"
-        private const val PREF_LANG_DEFAULT = "SUB"
-        private val PREF_LANG_ENTRIES = arrayOf("SUB", "All", "DUB")
-        private val PREF_LANG_VALUES = arrayOf("SUB", "", "DUB")
+        private const val SERVER_TIMEOUT_MS = 30_000L
+        private val SERVER_REGEX = Regex("""\{\s*server\s*:\s*"([^"]*)"\s*,\s*url\s*:\s*"([^"]*)"\s*\}""")
 
         private const val PREF_SERVER_KEY = "preferred_server"
-        private const val PREF_SERVER_DEFAULT = "PixelDrain"
+        private const val PREF_SERVER_DEFAULT = "MP4Upload"
         private val SERVER_LIST = arrayOf(
-            "PixelDrain",
             "HLS",
-            "StreamWish",
+            "UPNShare",
             "Voe",
+            "MP4Upload",
             "YourUpload",
-            "FileLions",
-            "StreamHideVid",
+            "StreamTape",
+            "VidHide",
         )
     }
 
@@ -133,27 +141,38 @@ class AnimeAv1 : ConfigurableAnimeSource, AnimeHttpSource() {
 
     override fun videoListParse(response: Response): List<Video> {
         val doc = response.asJsoup()
-        val videoList = mutableListOf<Video>()
         val script = doc.selectFirst("script:containsData(node_ids)")?.data() ?: return emptyList()
 
-        val jsonRegex = Regex("""\{\s*server\s*:\s*"([^"]*)"\s*,\s*url\s*:\s*"([^"]*)"\s*\}""")
-        val subRegex = Regex("""SUB\s*:\s*\[([^\]]*)\]""")
-        val dubRegex = Regex("""DUB\s*:\s*\[([^\]]*)\]""")
-
-        fun processMatches(regex: Regex, type: String): List<Video> {
-            return regex.findAll(script)
-                .flatMap { jsonRegex.findAll(it.groupValues[1]) }
-                .map { it.groupValues[2].substringBefore("?embed") }
-                .distinct().toList()
-                .parallelCatchingFlatMapBlocking { url ->
-                    serverVideoResolver(url, type)
-                }
+        // Solo el bloque "embeds" (el bloque "downloads" trae Mega/1Fichier, que no sirven).
+        val embeds = script.substringAfter("embeds", "").substringBefore("downloads")
+        val servers = listOf("DUB", "SUB").flatMap { type ->
+            val block = Regex("""$type\s*:\s*\[([^\]]*)\]""").find(embeds)?.groupValues?.get(1).orEmpty()
+            SERVER_REGEX.findAll(block)
+                .map { Triple(type, it.groupValues[1], it.groupValues[2].substringBefore("?embed")) }
+                .filterNot { (_, name, url) -> name.equals("Byse", true) || url.contains("byse", true) || url.contains("mega.nz") }
+                .distinctBy { it.third }
+                .toList()
         }
+        Log.d("AnimeAv1Fix", "videoListParse servidores=${servers.size}")
 
-        processMatches(dubRegex, "DUB").also(videoList::addAll)
-        processMatches(subRegex, "SUB").also(videoList::addAll)
-
-        return videoList
+        val pool = Executors.newFixedThreadPool(servers.size.coerceIn(1, 8))
+        val futures = servers.map { (type, name, url) -> pool.submit<List<Video>> { serverVideoResolver(url, if (type == "DUB") "[Doblado]" else "[Subtitulado]", name) } }
+        val deadline = System.currentTimeMillis() + SERVER_TIMEOUT_MS
+        val videos = futures.flatMapIndexed { index, future ->
+            try {
+                future.get((deadline - System.currentTimeMillis()).coerceAtLeast(1L), TimeUnit.MILLISECONDS)
+            } catch (e: TimeoutException) {
+                future.cancel(true)
+                Log.e("AnimeAv1Fix", "${servers[index].third} timeout")
+                emptyList()
+            } catch (e: Exception) {
+                Log.e("AnimeAv1Fix", "${servers[index].third} fallo: ${e.cause ?: e}")
+                emptyList()
+            }
+        }
+        pool.shutdownNow()
+        return videos.filter { it.videoUrl?.startsWith("http") == true }
+            .map(Video::withDownloadReconnect)
     }
 
     /*--------------------------------Video extractors------------------------------------*/
@@ -163,24 +182,33 @@ class AnimeAv1 : ConfigurableAnimeSource, AnimeHttpSource() {
     private val streamWishExtractor by lazy { StreamWishExtractor(client, headers) }
     private val yourUploadExtractor by lazy { YourUploadExtractor(client) }
     private val universalExtractor by lazy { UniversalExtractor(client) }
+    private val streamTapeExtractor by lazy { StreamTapeExtractor(client) }
+    private val streamHideVidExtractor by lazy { StreamHideVidExtractor(client, headers) }
 
     fun serverVideoResolver(url: String, prefix: String = "", serverName: String? = ""): List<Video> {
-        return runCatching {
+        val label = serverName.orEmpty().ifBlank { "Servidor" }
+        val videos = runCatching {
             val source = serverName?.ifEmpty { url } ?: url
-            val matched = conventions.firstOrNull { (_, names) -> names.any { it.lowercase() in source.lowercase() } }?.first
+            val matched = conventions.firstOrNull { (_, names) ->
+                names.any { it.lowercase() in source.lowercase() || it.lowercase() in url.lowercase() }
+            }?.first
             when (matched) {
                 "voe" -> voeExtractor.videosFromUrl(url, "$prefix ")
                 "pixeldrain" -> pixelDrainExtractor.videosFromUrl(url, "$prefix ")
                 "mp4upload" -> mp4uploadExtractor.videosFromUrl(url, headers, prefix = "$prefix ")
                 "streamwish" -> streamWishExtractor.videosFromUrl(url, videoNameGen = { "$prefix StreamWish:$it" })
                 "yourupload" -> yourUploadExtractor.videoFromUrl(url, headers = headers, prefix = "$prefix ")
+                "streamtape" -> streamTapeExtractor.videosFromUrl(url, quality = "$prefix StreamTape")
+                "vidhide" -> streamHideVidExtractor.videosFromUrl(url, videoNameGen = { "$prefix VidHide:$it" })
                 "player.zilla" -> {
                     val m3u = url.replace("play/", "m3u8/")
-                    listOf(Video(m3u, "$prefix HLS", m3u))
+                    listOf(Video(m3u, "$prefix HLS", m3u, headers = headers))
                 }
                 else -> universalExtractor.videosFromUrl(url, headers, prefix = "$prefix ")
             }
-        }.getOrNull() ?: emptyList()
+        }.onFailure { Log.e("AnimeAv1Fix", "$label ($url) fallo: $it") }.getOrNull() ?: emptyList()
+        Log.d("AnimeAv1Fix", "$label ($url) -> ${videos.size} videos")
+        return videos
     }
 
     private val conventions = listOf(
@@ -188,21 +216,22 @@ class AnimeAv1 : ConfigurableAnimeSource, AnimeHttpSource() {
         "mp4upload" to listOf("mp4upload"),
         "pixeldrain" to listOf("pixeldrain"),
         "player.zilla" to listOf("player.zilla"),
-        "streamwish" to listOf("wishembed", "streamwish", "strwish", "wish", "Kswplayer", "Swhoi", "Multimovies", "Uqloads", "neko-stream", "swdyu", "iplayerhls", "streamgg"),
+        "streamwish" to listOf("wishembed", "streamwish", "strwish", "wish", "Kswplayer", "Swhoi", "Multimovies", "Uqloads", "neko-stream", "swdyu", "iplayerhls", "streamgg", "uns.bio"),
+        "streamtape" to listOf("streamtape", "strtape", "stape"),
         "doodstream" to listOf("doodstream", "dood.", "ds2play", "doods.", "ds2play", "ds2video", "dooood", "d000d", "d0000d"),
         "streamlare" to listOf("streamlare", "slmaxed"),
-        "yourupload" to listOf("yourupload", "upload"),
+        "yourupload" to listOf("yourupload"),
         "vidhide" to listOf("ahvsh", "streamhide", "guccihide", "streamvid", "vidhide", "kinoger", "smoothpre", "dhtpre", "peytonepre", "earnvids", "ryderjet"),
     )
 
     override fun List<Video>.sort(): List<Video> {
         val quality = preferences.getString(PREF_QUALITY_KEY, PREF_QUALITY_DEFAULT)!!
         val server = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)!!
-        val langPref = preferences.getString(PREF_LANG_KEY, PREF_LANG_DEFAULT)!!
         return this.sortedWith(
             compareBy(
-                { it.quality.contains(langPref, true) },
+                { it.quality.contains("[Doblado]") },
                 { it.quality.contains(server, true) },
+                { !it.quality.contains("HLS", true) || server.equals("HLS", true) },
                 { it.quality.contains(quality) },
                 { Regex("""(\d+)p""").find(it.quality)?.groupValues?.get(1)?.toIntOrNull() ?: 0 },
             ),
@@ -216,22 +245,6 @@ class AnimeAv1 : ConfigurableAnimeSource, AnimeHttpSource() {
             entries = SERVER_LIST
             entryValues = SERVER_LIST
             setDefaultValue(PREF_SERVER_DEFAULT)
-            summary = "%s"
-
-            setOnPreferenceChangeListener { _, newValue ->
-                val selected = newValue as String
-                val index = findIndexOfValue(selected)
-                val entry = entryValues[index] as String
-                preferences.edit().putString(key, entry).commit()
-            }
-        }.also(screen::addPreference)
-
-        ListPreference(screen.context).apply {
-            key = PREF_LANG_KEY
-            title = "Preferred Language"
-            entries = PREF_LANG_ENTRIES
-            entryValues = PREF_LANG_VALUES
-            setDefaultValue(PREF_LANG_DEFAULT)
             summary = "%s"
 
             setOnPreferenceChangeListener { _, newValue ->

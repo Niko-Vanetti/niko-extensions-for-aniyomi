@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.animeextension.es.mhdflix
 
 import android.app.Application
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
@@ -15,6 +16,7 @@ import eu.kanade.tachiyomi.lib.doodextractor.DoodExtractor
 import eu.kanade.tachiyomi.lib.filemoonextractor.FilemoonExtractor
 import eu.kanade.tachiyomi.lib.luluextractor.LuluExtractor
 import eu.kanade.tachiyomi.lib.mixdropextractor.MixDropExtractor
+import eu.kanade.tachiyomi.lib.playlistutils.PlaylistUtils
 import eu.kanade.tachiyomi.lib.streamtapeextractor.StreamTapeExtractor
 import eu.kanade.tachiyomi.lib.streamvidextractor.StreamVidExtractor
 import eu.kanade.tachiyomi.lib.streamwishextractor.StreamWishExtractor
@@ -22,12 +24,14 @@ import eu.kanade.tachiyomi.lib.universalextractor.UniversalExtractor
 import eu.kanade.tachiyomi.lib.uqloadextractor.UqloadExtractor
 import eu.kanade.tachiyomi.lib.vidhideextractor.VidHideExtractor
 import eu.kanade.tachiyomi.lib.voeextractor.VoeExtractor
-import eu.kanade.tachiyomi.util.parallelFlatMapBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -39,12 +43,21 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
-open class MhdFlix : AnimeHttpSource(), ConfigurableAnimeSource {
+/**
+ * El sitio ofrece cada contenido en doblaje (Latino/Castellano) y subtitulado (VOSE/SUB).
+ * Se publican como dos fuentes separadas: [MhdFlix] (doblaje) y [MhdFlixSub] (subtitulado).
+ */
+open class MhdFlix(private val subtitled: Boolean = false) : AnimeHttpSource(), ConfigurableAnimeSource {
 
     override val name = "MhdFlix"
 
-    override val baseUrl = "https://ww1.mhdflix.com"
+    override val baseUrl = "https://ww2.mhdflix.com"
 
     private val apiUrl = "https://core.mhdflix.com"
 
@@ -69,9 +82,13 @@ open class MhdFlix : AnimeHttpSource(), ConfigurableAnimeSource {
 
     private var seoCatalogCache: PopularCatalogCache? = null
     private var latestEpisodesCache: LatestEpisodesCache? = null
-    private val mediaDetailCache = mutableMapOf<Int, MediaDto>()
+    private val mediaDetailCache = ConcurrentHashMap<Int, MediaDto>()
 
     companion object {
+        private const val SERVER_TIMEOUT_MS = 30_000L
+
+        // El dominio raíz funciona como origen de la API aunque cambie el dominio del catálogo.
+        private const val API_ORIGIN = "https://mhdflix.com"
         private const val PREF_LANGUAGE_KEY = "preferred_language"
         private const val PREF_LANGUAGE_DEFAULT = "[LAT]"
         private val LANGUAGE_LIST = arrayOf("[LAT]", "[SUB]", "[CAST]", "[VOSE]")
@@ -100,8 +117,8 @@ open class MhdFlix : AnimeHttpSource(), ConfigurableAnimeSource {
     }
 
     override fun headersBuilder(): Headers.Builder = super.headersBuilder()
-        .add("Origin", baseUrl)
-        .add("Referer", "$baseUrl/")
+        .add("Origin", API_ORIGIN)
+        .add("Referer", "$API_ORIGIN/")
         .add("Accept", "application/json, text/plain, */*")
 
     override fun popularAnimeRequest(page: Int): Request =
@@ -132,12 +149,7 @@ open class MhdFlix : AnimeHttpSource(), ConfigurableAnimeSource {
         if (startIndex >= catalogEntries.size) return AnimesPage(emptyList(), false)
 
         val endIndex = minOf(startIndex + popularPageSize, catalogEntries.size)
-        val pageSlice = catalogEntries.subList(startIndex, endIndex)
-
-        val animeList = pageSlice.mapNotNull { entry ->
-            val mediaId = entry.idMedia ?: return@mapNotNull null
-            fetchMediaSummary(mediaId)?.toSAnime()
-        }
+        val animeList = loadCatalogSummaries(catalogEntries.subList(startIndex, endIndex))
 
         val hasNext = endIndex < catalogEntries.size
         return AnimesPage(animeList, hasNext)
@@ -270,11 +282,7 @@ open class MhdFlix : AnimeHttpSource(), ConfigurableAnimeSource {
         if (startIndex >= filteredEntries.size) return AnimesPage(emptyList(), false)
 
         val endIndex = minOf(startIndex + popularPageSize, filteredEntries.size)
-        val pageSlice = filteredEntries.subList(startIndex, endIndex)
-        val animeList = pageSlice.mapNotNull { entry ->
-            val mediaId = entry.idMedia ?: return@mapNotNull null
-            fetchMediaSummary(mediaId)?.toSAnime()
-        }
+        val animeList = loadCatalogSummaries(filteredEntries.subList(startIndex, endIndex))
         val hasNext = endIndex < filteredEntries.size
         return AnimesPage(animeList, hasNext)
     }
@@ -286,7 +294,7 @@ open class MhdFlix : AnimeHttpSource(), ConfigurableAnimeSource {
 
     override fun animeDetailsParse(response: Response): SAnime {
         val payload = response.parseAs<MediaDetailResponse>()
-        val data = payload.data ?: throw Exception("No se pudo obtener la información del anime")
+        val data = payload.data ?: throw Exception("No se pudo obtener la informaciÃ³n del anime")
         return data.toDetailedSAnime()
     }
 
@@ -319,18 +327,53 @@ open class MhdFlix : AnimeHttpSource(), ConfigurableAnimeSource {
         val uniqueLinks = payload.data.distinctBy { it.link }
         if (uniqueLinks.isEmpty()) return emptyList()
 
-        val videos = uniqueLinks.parallelFlatMapBlocking { link ->
-            link.toVideos()
-        }.distinctBy { it.url }
+        val pool = Executors.newFixedThreadPool(uniqueLinks.size.coerceIn(1, 8))
+        val futures = uniqueLinks.map { link -> pool.submit<List<Video>> { link.toVideos() } }
+        val deadline = System.currentTimeMillis() + SERVER_TIMEOUT_MS
+        val videos = futures.flatMapIndexed { i, future ->
+            try {
+                future.get((deadline - System.currentTimeMillis()).coerceAtLeast(1L), TimeUnit.MILLISECONDS)
+            } catch (e: TimeoutException) {
+                future.cancel(true)
+                Log.e("MhdFix", "${uniqueLinks[i].link} timeout")
+                emptyList()
+            } catch (e: Exception) {
+                Log.e("MhdFix", "${uniqueLinks[i].link} fallo: ${e.cause ?: e}")
+                emptyList()
+            }
+        }.also { pool.shutdownNow() }
+            .filter { it.videoUrl?.startsWith("http") == true }
+            .distinctBy { it.url }
+        Log.d("MhdFix", "videoListParse enlaces=${uniqueLinks.size} videos=${videos.size}")
 
         return videos.sort()
+    }
+
+    private fun loadCatalogSummaries(entries: List<SeoMediaDto>): List<SAnime> {
+        if (entries.isEmpty()) return emptyList()
+        val executor = Executors.newFixedThreadPool(minOf(entries.size, 6))
+        try {
+            val tasks = entries.map { entry ->
+                Callable { entry.idMedia?.let(::fetchMediaSummary)?.toSAnime() }
+            }
+            val results = executor.invokeAll(tasks, 12, TimeUnit.SECONDS)
+            return entries.zip(results).mapNotNull { (entry, result) ->
+                val summary = if (result.isCancelled) null else result.get()
+                summary ?: MediaDto(idMedia = entry.idMedia, slug = entry.slug, type = entry.type).toSAnime()
+            }
+        } finally {
+            executor.shutdownNow()
+        }
     }
 
     private fun fetchMediaSummary(mediaId: Int): MediaDto? {
         mediaDetailCache[mediaId]?.let { return it }
 
         return runCatching {
-            client.newCall(apiGet("$apiUrl/api/media/$mediaId")).execute().use { detailResponse ->
+            val call = client.newCall(apiGet("$apiUrl/api/media/$mediaId"))
+            call.timeout().timeout(5, TimeUnit.SECONDS)
+            call.execute().use { detailResponse ->
+                if (!detailResponse.isSuccessful) return null
                 val payload = json.decodeFromString<MediaDetailResponse>(detailResponse.body.string())
                 payload.data?.also { mediaDetailCache[mediaId] = it }
             }
@@ -436,6 +479,8 @@ open class MhdFlix : AnimeHttpSource(), ConfigurableAnimeSource {
         val prefixLabel = baseLabel.joinToString(" - ").let { if (it.isNotBlank()) "$it - " else "" }
 
         return when {
+            lowerServer.contains("vidara") -> runExtractor { vidaraVideos(url, nameBuilder("Vidara", null)) }
+            lowerServer.contains("hglink") -> runExtractor { streamWishExtractor.videosFromUrl(url) { q -> nameBuilder("Hglink", q) } }
             lowerServer.contains("streamwish") -> runExtractor { streamWishExtractor.videosFromUrl(url) { q -> nameBuilder("StreamWish", q) } }
             lowerServer.contains("vidhide") -> runExtractor { vidHideExtractor.videosFromUrl(url) { q -> nameBuilder("VidHide", q) } }
             lowerServer.contains("voe") -> runExtractor { voeExtractor.videosFromUrl(url, prefix = prefixLabel) }
@@ -481,7 +526,7 @@ open class MhdFlix : AnimeHttpSource(), ConfigurableAnimeSource {
             description = content.orEmpty()
             status = when (normalizedStatus) {
                 "ended", "finalizado" -> SAnime.COMPLETED
-                "ongoing", "en emisión" -> SAnime.ONGOING
+                "ongoing", "en emisiÃ³n" -> SAnime.ONGOING
                 else -> SAnime.UNKNOWN
             }
             setUrlWithoutDomain("$mediaType/${idMedia ?: 0}")
@@ -489,15 +534,15 @@ open class MhdFlix : AnimeHttpSource(), ConfigurableAnimeSource {
     }
 
     private fun MediaDto.toMovieEpisode(): SEpisode {
-        val id = idMedia ?: throw IllegalStateException("ID de película inválido")
+        val id = idMedia ?: throw IllegalStateException("ID de pelÃ­cula invÃ¡lido")
         return SEpisode.create().apply {
             val movieTitle = this@toMovieEpisode.resolveTitle()
             val normalizedTitle = movieTitle.lowercase(Locale.ROOT)
-            val defaultMoviePlaceholders = setOf("película sin título", "sin título")
+            val defaultMoviePlaceholders = setOf("pelÃ­cula sin tÃ­tulo", "sin tÃ­tulo")
             name = if (normalizedTitle in defaultMoviePlaceholders) {
-                "Película"
+                "PelÃ­cula"
             } else {
-                "Película – $movieTitle"
+                "PelÃ­cula â€“ $movieTitle"
             }
             episode_number = 1f
             setUrlWithoutDomain("movie/$id")
@@ -570,6 +615,11 @@ open class MhdFlix : AnimeHttpSource(), ConfigurableAnimeSource {
 
     private fun String?.toImageUrl(): String? = this?.takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/w500$it" }
 
+    private fun LinkDto.isSubtitled(): Boolean {
+        val value = language?.name?.lowercase(Locale.ROOT).orEmpty()
+        return "sub" in value || "vose" in value
+    }
+
     private fun String?.toLanguageTag(): String? {
         val value = this?.lowercase(Locale.ROOT) ?: return null
         return when {
@@ -611,8 +661,8 @@ open class MhdFlix : AnimeHttpSource(), ConfigurableAnimeSource {
         if (slugTitle != null) return slugTitle
 
         return when {
-            type.equals("movie", ignoreCase = true) -> if (forEpisode) "Película" else "Película sin título"
-            else -> if (forEpisode) "Episodio" else "Sin título"
+            type.equals("movie", ignoreCase = true) -> if (forEpisode) "PelÃ­cula" else "PelÃ­cula sin tÃ­tulo"
+            else -> if (forEpisode) "Episodio" else "Sin tÃ­tulo"
         }
     }
 
@@ -665,7 +715,20 @@ open class MhdFlix : AnimeHttpSource(), ConfigurableAnimeSource {
     private val qualityRegex = Regex("""(\d+)p""")
     private val whitespaceRegex = Regex("\\s+")
 
-    private inline fun runExtractor(block: () -> List<Video>): List<Video> = runCatching(block).getOrElse { emptyList() }
+    private inline fun runExtractor(block: () -> List<Video>): List<Video> =
+        runCatching(block).onFailure { Log.e("MhdFix", "extractor fallo: $it") }.getOrElse { emptyList() }
+
+    // vidara.to entrega el enlace HLS por una API publica: POST /api/stream {device, filecode}.
+    private fun vidaraVideos(url: String, label: String): List<Video> {
+        val filecode = url.substringAfterLast("/").substringBefore("?")
+        val host = url.toHttpUrlOrNull()?.host ?: "vidara.to"
+        val apiHeaders = headers.newBuilder().set("Referer", "https://$host/").set("Origin", "https://$host").build()
+        val body = """{"device":"web","filecode":"$filecode"}""".toRequestBody("application/json".toMediaType())
+        val text = client.newCall(Request.Builder().url("https://$host/api/stream").headers(apiHeaders).post(body).build())
+            .execute().use { it.body.string() }
+        val stream = json.parseToJsonElement(text).jsonObject["streaming_url"]?.jsonPrimitive?.contentOrNull ?: return emptyList()
+        return PlaylistUtils(client, apiHeaders).extractFromHls(stream, referer = "https://$host/", videoNameGen = { q -> "$label - $q" })
+    }
 
     private fun MediaListResponse.mediaEntries(): List<MediaDto> = when (val element = data) {
         is JsonArray -> element.mapNotNull { runCatching { json.decodeFromJsonElement<MediaDto>(it) }.getOrNull() }

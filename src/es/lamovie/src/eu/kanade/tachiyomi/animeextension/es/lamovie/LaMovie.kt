@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.animeextension.es.lamovie
 
 import android.app.Application
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.animeextension.es.lamovie.extractors.LaMovieEmbedExtractor
@@ -16,6 +17,7 @@ import eu.kanade.tachiyomi.lib.goodstramextractor.GoodStreamExtractor
 import eu.kanade.tachiyomi.lib.mp4uploadextractor.Mp4uploadExtractor
 import eu.kanade.tachiyomi.lib.streamhidevidextractor.StreamHideVidExtractor
 import eu.kanade.tachiyomi.lib.streamwishextractor.StreamWishExtractor
+import eu.kanade.tachiyomi.lib.universalextractor.UniversalExtractor
 import eu.kanade.tachiyomi.lib.voeextractor.VoeExtractor
 import eu.kanade.tachiyomi.lib.youruploadextractor.YourUploadExtractor
 import eu.kanade.tachiyomi.multisrc.dopeflix.DopeFlix
@@ -46,9 +48,9 @@ class LaMovie : DopeFlix(
     "LaMovie",
     "es",
     arrayOf(
-        "la.movie",
+        "lamovie.org",
     ),
-    "la.movie",
+    "lamovie.org",
 ) {
     override val id: Long = 5419283741928374105
 
@@ -218,13 +220,18 @@ class LaMovie : DopeFlix(
     }
 
     private fun resolveEmbedVideos(embed: EmbedItem): List<Video> {
-        return runCatching {
-            val prefix = buildString {
-                embed.language?.takeIf(String::isNotBlank)?.let { append("${it.uppercase(Locale.US)} | ") }
-                embed.quality?.takeIf(String::isNotBlank)?.let { append(" - $it") }
-            }
+        val prefix = buildString {
+            embed.language?.takeIf(String::isNotBlank)?.let { append("${it.uppercase(Locale.US)} | ") }
+            embed.quality?.takeIf(String::isNotBlank)?.let { append(" - $it") }
+        }
+        val key = embed.serverKey()
 
-            when (embed.serverKey()) {
+        fun attempt(name: String, block: () -> List<Video>): List<Video> = runCatching(block)
+            .onFailure { Log.e("LaMovieFix", "$name ${embed.url} fallo: $it") }
+            .getOrDefault(emptyList())
+
+        val videos = attempt(key) {
+            when (key) {
                 SERVER_KEY_DOOD -> doodExtractor.videosFromUrl(embed.url, "$prefix - Doodstream")
                 SERVER_KEY_VOE -> voeExtractor.videosFromUrl(embed.url, "$prefix - Voe")
                 SERVER_KEY_MP4UPLOAD -> mp4uploadExtractor.videosFromUrl(embed.url, headers, "$prefix - Mp4upload")
@@ -236,7 +243,14 @@ class LaMovie : DopeFlix(
                 SERVER_KEY_LAMOVIE -> lamovieEmbedExtractor.videosFromUrl(embed.url, "$prefix - HLS")
                 else -> emptyList()
             }
-        }.getOrElse { emptyList() }
+        }.ifEmpty { attempt("streamwish") { streamWishExtractor.videosFromUrl(embed.url, "$prefix - HLS") } }
+            .ifEmpty {
+                attempt("universal") {
+                    UniversalExtractor(client).videosFromUrl(embed.url, headers, prefix = "$prefix - ")
+                }
+            }
+        Log.d("LaMovieFix", "$key ${embed.url} -> ${videos.size} videos")
+        return videos
     }
 
     override fun List<Video>.sort(): List<Video> {

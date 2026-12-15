@@ -1,7 +1,7 @@
 ext {
     extName = 'MhdFlix'
-    extClass = '.MhdFlix'
-    extVersionCode = 16
+    extClass = '.MhdFlixFactory'
+    extVersionCode = 104
 }
 
 apply from: "$rootDir/common.gradle"
@@ -17,4 +17,5 @@ dependencies {
     implementation(project(':lib:filemoon-extractor'))
     implementation(project(':lib:streamvid-extractor'))
     implementation(project(':lib:lulu-extractor'))
+    implementation(project(':lib:playlist-utils'))
 }
