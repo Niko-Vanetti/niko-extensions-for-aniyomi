@@ -6,7 +6,7 @@ const mangayomiSources = [{
     "iconUrl": "https://latanime.org/favicon.ico",
     "typeSource": "single",
     "itemType": 1,
-    "version": "0.1.1",
+    "version": "0.1.2",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "anime/src/es/latanime.js"
@@ -26,7 +26,7 @@ class DefaultExtension extends MProvider {
     async parseAnimeList(url) {
         const res = await this.client.get(url, this.getHeaders(url));
         const doc = new Document(res.body);
-        const anchors = doc.select("article a");
+        const anchors = doc.select("a");
         const seen = {};
         const list = [];
 
@@ -60,7 +60,7 @@ class DefaultExtension extends MProvider {
             seen[link] = item;
             list.push(item);
         }
-        const hasNextPage = doc.selectFirst("a[rel='next']") != null;
+        const hasNextPage = list.length >= 12;
         return { list, hasNextPage };
     }
     async getPopular(page) {

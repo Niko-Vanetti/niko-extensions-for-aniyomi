@@ -6,7 +6,7 @@ const mangayomiSources = [{
     "iconUrl": "https://animeav1.com/favicon.ico",
     "typeSource": "single",
     "itemType": 1,
-    "version": "0.1.1",
+    "version": "0.1.2",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "anime/src/es/animeav1.js"
@@ -30,7 +30,7 @@ class DefaultExtension extends MProvider {
         const list = [];
 
         for (const el of elements) {
-            const a = el.selectFirst("a[href*='/media/']") || el.selectFirst("a");
+            const a = el.selectFirst("a");
             if (!a) continue;
             let link = a.getHref;
             if (!link) continue;
@@ -45,7 +45,7 @@ class DefaultExtension extends MProvider {
             if (imageUrl && imageUrl.startsWith("/")) imageUrl = this.source.baseUrl + imageUrl;
             list.push({ name, imageUrl, link });
         }
-        const hasNextPage = doc.selectFirst(".pointer-events-none ~ a") != null;
+        const hasNextPage = list.length >= 12;
         return { list, hasNextPage };
     }
     async getPopular(page) {

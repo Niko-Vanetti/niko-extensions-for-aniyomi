@@ -6,7 +6,7 @@ const mangayomiSources = [{
     "iconUrl": "https://ww1.animefenix.vip/favicon.ico",
     "typeSource": "single",
     "itemType": 1,
-    "version": "0.1.1",
+    "version": "0.1.2",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "anime/src/es/animefenixvip.js"
@@ -43,7 +43,7 @@ class DefaultExtension extends MProvider {
     async getLatestUpdates(page) { return await this.parseCatalog(`${this.source.baseUrl}/animes?estado=emision&pag=${page}`); }
     async search(query, page, filters) {
         const q = encodeURIComponent(query.trim());
-        const url = q ? `${this.source.baseUrl}/animes?q=${q}&pag=${page}` : `${this.source.baseUrl}/animes?pag=${page}`;
+        const url = q ? `${this.source.baseUrl}/animes?buscar=${q}&pag=${page}` : `${this.source.baseUrl}/animes?pag=${page}`;
         return await this.parseCatalog(url);
     }
     async getDetail(url) {

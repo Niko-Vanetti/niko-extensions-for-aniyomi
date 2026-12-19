@@ -2,7 +2,7 @@ const mangayomiSources = [{
     "name": "MhdFlix",
     "lang": "es",
     "baseUrl": "https://ww2.mhdflix.com",
-    "apiUrl": "https://ww2.mhdflix.com",
+    "apiUrl": "https://core.mhdflix.com",
     "iconUrl": "https://ww2.mhdflix.com/favicon.ico",
     "typeSource": "single",
     "itemType": 1,
@@ -35,7 +35,7 @@ class DefaultExtension extends MProvider {
         return list;
     }
     async getPopular(page) {
-        const res = await this.client.get(`${this.source.baseUrl}/api/seo/medias`, this.getHeaders(this.source.baseUrl));
+        const res = await this.client.get(`https://core.mhdflix.com/api/seo/medias`, this.getHeaders(this.source.baseUrl));
         const data = JSON.parse(res.body);
         const all = this.mapMedia(Array.isArray(data) ? data : (data.data || data.medias || []));
         const size = 30;
@@ -43,7 +43,7 @@ class DefaultExtension extends MProvider {
         return { list: all.slice(start, start + size), hasNextPage: start + size < all.length };
     }
     async getLatestUpdates(page) {
-        const res = await this.client.get(`${this.source.baseUrl}/api/serie/episode/last?page=${page}`, this.getHeaders(this.source.baseUrl));
+        const res = await this.client.get(`https://core.mhdflix.com/api/serie/episode/last?page=${page}`, this.getHeaders(this.source.baseUrl));
         const data = JSON.parse(res.body);
         const list = this.mapMedia(Array.isArray(data) ? data : (data.data || []));
         return { list, hasNextPage: list.length >= 15 };
@@ -51,7 +51,7 @@ class DefaultExtension extends MProvider {
     async search(query, page, filters) {
         const q = encodeURIComponent(query.trim());
         if (!q) return await this.getPopular(page);
-        const res = await this.client.post(`${this.source.baseUrl}/api/search/query`, {
+        const res = await this.client.post(`https://core.mhdflix.com/api/search/query`, {
             ...this.getHeaders(this.source.baseUrl),
             "Content-Type": "application/json"
         }, JSON.stringify({ query: query.trim() }));
@@ -60,7 +60,7 @@ class DefaultExtension extends MProvider {
     }
     async getDetail(url) {
         const id = url.split("/").pop();
-        const res = await this.client.get(`${this.source.baseUrl}/api/media/${id}`, this.getHeaders(url));
+        const res = await this.client.get(`https://core.mhdflix.com/api/media/${id}`, this.getHeaders(url));
         const data = JSON.parse(res.body);
         const m = data.media || data.data || data;
         const detail = {
@@ -74,10 +74,10 @@ class DefaultExtension extends MProvider {
         if (detail.imageUrl && !detail.imageUrl.startsWith("http")) detail.imageUrl = "https://image.tmdb.org/t/p/w500" + detail.imageUrl;
         if (m.type === "serie" || m.id_series) {
             const sid = m.id_series || m.id || id;
-            const sRes = await this.client.get(`${this.source.baseUrl}/api/serie/${sid}/seasons`, this.getHeaders(url));
+            const sRes = await this.client.get(`https://core.mhdflix.com/api/serie/${sid}/seasons`, this.getHeaders(url));
             const seasons = JSON.parse(sRes.body) || [];
             for (const s of (Array.isArray(seasons) ? seasons : (seasons.data || []))) {
-                const eRes = await this.client.get(`${this.source.baseUrl}/api/serie/episodes/${s.id}/1`, this.getHeaders(url));
+                const eRes = await this.client.get(`https://core.mhdflix.com/api/serie/episodes/${s.id}/1`, this.getHeaders(url));
                 const epJson = JSON.parse(eRes.body);
                 const eps = epJson.data || epJson || [];
                 for (const ep of eps) {
@@ -96,7 +96,7 @@ class DefaultExtension extends MProvider {
         const parts = url.split("/");
         const kind = parts[0] === "movie" ? "movie" : "episode";
         const id = parts[1] || parts[0];
-        const res = await this.client.get(`${this.source.baseUrl}/api/links/${kind}/${id}`, this.getHeaders(url));
+        const res = await this.client.get(`https://core.mhdflix.com/api/links/${kind}/${id}`, this.getHeaders(url));
         const data = JSON.parse(res.body);
         const links = Array.isArray(data) ? data : (data.data || data.links || []);
         const promises = [];
