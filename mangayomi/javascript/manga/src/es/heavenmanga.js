@@ -6,7 +6,7 @@ const mangayomiSources = [{
     "iconUrl": "https://heavenmanga.com/favicon.ico",
     "typeSource": "single",
     "itemType": 0,
-    "version": "0.1.1",
+    "version": "0.1.5",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "manga/src/es/heavenmanga.js"
@@ -81,12 +81,12 @@ class DefaultExtension extends MProvider {
             status: 5,
             chapters: []
         };
-        const apiUrl = `${this.source.baseUrl}/manga/leer?manga=${encodeURIComponent(cleanUrl.split("/").pop())}`;
+        const apiUrl = `${this.source.baseUrl}${cleanUrl}?columns[0][data]=number&columns[0][orderable]=true&columns[1][data]=created_at&columns[1][searchable]=true&order[0][column]=1&order[0][dir]=desc&start=0&length=5000`;
         try {
-            const cRes = await this.client.get(apiUrl, this.getHeaders(fullUrl));
+            const cRes = await this.client.get(apiUrl, { ...this.getHeaders(fullUrl), "X-Requested-With": "XMLHttpRequest" });
             const json = JSON.parse(cRes.body);
             for (const c of (json.data || [])) {
-                detail.chapters.push({ name: `Cap ${c.slug || c.id}`, url: `${cleanUrl}/${c.slug}#${c.id}` });
+                detail.chapters.push({ name: `Capítulo ${c.slug || c.id}`, url: `${cleanUrl}/${c.slug}#${c.id}` });
             }
         } catch (_) {}
         return detail;

@@ -6,7 +6,7 @@ const mangayomiSources = [{
     "iconUrl": "https://www.locopelis.com/favicon.ico",
     "typeSource": "single",
     "itemType": 1,
-    "version": "0.1.4",
+    "version": "0.1.5",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "anime/src/es/locopelis.js"
@@ -29,7 +29,7 @@ class DefaultExtension extends MProvider {
             if (!a) continue;
             let link = a.getHref || "";
             if (link.startsWith(this.source.baseUrl)) link = link.substring(this.source.baseUrl.length);
-            const name = (el.selectFirst("h2.titpeli")?.text || "").trim();
+            const name = (el.selectFirst(".titpeli")?.text || "").trim();
             let imageUrl = el.selectFirst("div.peli_img div.peli_img_img a img")?.getSrc || "";
             if (imageUrl && imageUrl.startsWith("/")) imageUrl = this.source.baseUrl + imageUrl;
             if (!name || !link) continue;

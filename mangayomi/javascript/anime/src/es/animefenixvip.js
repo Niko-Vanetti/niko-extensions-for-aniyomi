@@ -6,7 +6,7 @@ const mangayomiSources = [{
     "iconUrl": "https://ww1.animefenix.vip/favicon.ico",
     "typeSource": "single",
     "itemType": 1,
-    "version": "0.1.4",
+    "version": "0.1.5",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "anime/src/es/animefenixvip.js"
@@ -29,6 +29,7 @@ class DefaultExtension extends MProvider {
             if (!a) continue;
             let link = a.getHref || "";
             if (link.startsWith(this.source.baseUrl)) link = link.substring(this.source.baseUrl.length);
+            if (link.startsWith("./")) link = "/" + link.substring(2);
             const img = card.selectFirst("img");
             let imageUrl = img ? (img.attr("data-src") || img.getSrc || "") : "";
             if (imageUrl && imageUrl.startsWith("/")) imageUrl = this.source.baseUrl + imageUrl;
@@ -47,7 +48,8 @@ class DefaultExtension extends MProvider {
         return await this.parseCatalog(url);
     }
     async getDetail(url) {
-        const fullUrl = url.startsWith("http") ? url : this.source.baseUrl + url;
+        const norm = url.startsWith("./") ? "/" + url.substring(2) : url;
+        const fullUrl = norm.startsWith("http") ? norm : this.source.baseUrl + (norm.startsWith("/") ? norm : "/" + norm);
         const res = await this.client.get(fullUrl, this.getHeaders(fullUrl));
         const doc = new Document(res.body);
         const detail = {};
@@ -62,12 +64,13 @@ class DefaultExtension extends MProvider {
         detail.status = st.includes("emisi") ? 0 : st.includes("finaliz") ? 1 : 5;
         const slug = doc.selectFirst("[data-sl]")?.attr("data-sl") || "";
         const scripts = doc.select("script").map(s => s.innerHtml || "").join("\n");
-        const epMatches = [...scripts.matchAll(/\[(\d+(?:\.\d+)?)\s*,\s*(\d+)/g)];
         const seen = {};
         const episodes = [];
+        const epMatches = [...scripts.matchAll(/\[\s*["']?([0-9]+(?:\.[0-9]+)?)["']?\s*,\s*["']([^"']*)["']\s*\]/g)];
         for (const m of epMatches) {
             const num = m[1];
-            const epUrl = slug ? `/ver/${slug}-${num}` : fullUrl;
+            const cod = m[2] || "";
+            const epUrl = slug ? `/ver/${slug}-${num}${cod ? "-" + cod : ""}` : fullUrl;
             if (seen[epUrl]) continue;
             seen[epUrl] = true;
             episodes.push({ name: `Episodio ${num}`, url: epUrl });
@@ -86,7 +89,8 @@ class DefaultExtension extends MProvider {
         return detail;
     }
     async getVideoList(url) {
-        const fullUrl = url.startsWith("http") ? url : this.source.baseUrl + url;
+        const norm = url.startsWith("./") ? "/" + url.substring(2) : url;
+        const fullUrl = norm.startsWith("http") ? norm : this.source.baseUrl + (norm.startsWith("/") ? norm : "/" + norm);
         const res = await this.client.get(fullUrl, this.getHeaders(fullUrl));
         const doc = new Document(res.body);
         const enc = doc.selectFirst("ul.opt[data-encrypt]")?.attr("data-encrypt") || "";

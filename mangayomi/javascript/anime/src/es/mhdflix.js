@@ -6,7 +6,7 @@ const mangayomiSources = [{
     "iconUrl": "https://ww2.mhdflix.com/favicon.ico",
     "typeSource": "single",
     "itemType": 1,
-    "version": "0.1.4",
+    "version": "0.1.5",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "anime/src/es/mhdflix.js"
@@ -26,7 +26,7 @@ class DefaultExtension extends MProvider {
         for (const m of (arr || [])) {
             const id = m.idMedia || m.id || m.id_media || m.id_peliculas || m.id_series;
             if (!id) continue;
-            const name = m.title || m.titulo || m.name || "";
+            const name = m.title || m.titulo || m.name || (m.slug ? m.slug.replace(/-/g, " ") : "");
             if (!name) continue;
             let imageUrl = m.poster_path || m.poster || m.imagen || m.backdrop || "";
             if (imageUrl && !imageUrl.startsWith("http")) imageUrl = "https://image.tmdb.org/t/p/w500" + imageUrl;
@@ -103,7 +103,8 @@ class DefaultExtension extends MProvider {
         for (const l of links) {
             const src = l.url || l.link || "";
             if (!src || !src.startsWith("http")) continue;
-            promises.push(extractAny(src, (l.server || "servidor").toLowerCase(), "Español", "Dub", l.server || "MhdFlix"));
+            const srvName = String((l.server && typeof l.server === "object" ? l.server.name : l.server) || "servidor");
+            promises.push(extractAny(src, srvName.toLowerCase(), "Español", "Dub", srvName));
         }
         const videos = [];
         for (const p of (await Promise.allSettled(promises))) {

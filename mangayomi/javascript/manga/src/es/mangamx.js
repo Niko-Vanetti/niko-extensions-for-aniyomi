@@ -6,7 +6,7 @@ const mangayomiSources = [{
     "iconUrl": "https://manga-oni.com/favicon.ico",
     "typeSource": "single",
     "itemType": 0,
-    "version": "0.1.1",
+    "version": "0.1.5",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "manga/src/es/mangamx.js"
@@ -45,7 +45,7 @@ class DefaultExtension extends MProvider {
             if (link.startsWith(this.source.baseUrl)) link = link.substring(this.source.baseUrl.length);
             const img = el.selectFirst("img");
             const imageUrl = img ? (img.attr("data-src") || img.getSrc || "") : "";
-            const name = (a.text || "").trim();
+            const name = ((el.select("a").find(x => x.text.trim().length > 0)?.text) || (img ? img.attr("alt") : "") || a.text || "").trim();
             if (name && link) list.push({ name, imageUrl, link });
         }
         return { list, hasNextPage: doc.selectFirst("ul.pagination a[rel='next']") != null };
@@ -63,7 +63,7 @@ class DefaultExtension extends MProvider {
             if (link.startsWith(this.source.baseUrl)) link = link.substring(this.source.baseUrl.length);
             const img = el.selectFirst("img");
             const imageUrl = img ? (img.getSrc || img.attr("data-src") || "") : "";
-            const name = (a.text || "").trim();
+            const name = ((el.select("a").find(x => x.text.trim().length > 0)?.text) || (img ? img.attr("alt") : "") || a.text || "").trim();
             if (name && link) list.push({ name, imageUrl, link });
         }
         return { list, hasNextPage: doc.selectFirst("ul.pagination a[rel='next']") != null };
