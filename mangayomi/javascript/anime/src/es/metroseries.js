@@ -3,10 +3,10 @@ const mangayomiSources = [{
     "lang": "es",
     "baseUrl": "https://www3.seriesmetro.net",
     "apiUrl": "",
-    "iconUrl": "https://www3.seriesmetro.net/favicon.ico",
+    "iconUrl": "",
     "typeSource": "single",
     "itemType": 1,
-    "version": "0.1.8",
+    "version": "0.1.9",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "anime/src/es/metroseries.js"
@@ -24,20 +24,23 @@ class DefaultExtension extends MProvider {
         const res = await this.client.get(url, this.getHeaders(url));
         const doc = new Document(res.body);
         const list = [];
-        for (const el of doc.select(".post")) {
+        const seen = {};
+        for (const el of doc.select("article.post")) {
             const a = el.selectFirst(".lnk-blk") || el.selectFirst("a");
             if (!a) continue;
             let link = a.getHref || "";
             if (link.startsWith(this.source.baseUrl)) link = link.substring(this.source.baseUrl.length);
-            const name = (el.selectFirst(".entry-header .entry-title")?.text || "").trim();
-            const img = el.selectFirst(".post-thumbnail figure img") || el.selectFirst("img");
+            if (!link || seen[link]) continue;
+            const name = (el.selectFirst("h2.entry-title")?.text || el.selectFirst(".entry-title")?.text || "").trim();
+            if (!name) continue;
+            const img = el.selectFirst("img");
             let imageUrl = img ? (img.attr("data-src") || img.getSrc || "") : "";
+            if (imageUrl && imageUrl.startsWith("data:")) imageUrl = img ? (img.attr("data-src") || "") : "";
             if (imageUrl && imageUrl.startsWith("//")) imageUrl = "https:" + imageUrl;
-            if (!name || !link) continue;
+            seen[link] = true;
             list.push({ name, imageUrl, link });
         }
-        const hasNextPage = list.length >= 12;
-        return { list, hasNextPage };
+        return { list, hasNextPage: list.length >= 12 };
     }
     async getPopular(page) { return await this.parseCatalog(`${this.source.baseUrl}/cartelera-series/page/${page}`); }
     async getLatestUpdates(page) { return await this.parseCatalog(`${this.source.baseUrl}/cartelera-series/page/${page}`); }
@@ -52,26 +55,66 @@ class DefaultExtension extends MProvider {
         const res = await this.client.get(fullUrl, this.getHeaders(fullUrl));
         const doc = new Document(res.body);
         const detail = {};
-        detail.name = (doc.selectFirst("aside .entry-header .entry-title")?.text || doc.selectFirst("h1")?.text || "").trim();
-        detail.description = doc.select("aside .description p").map(e => e.text.trim()).join(" ");
+        detail.name = (doc.selectFirst("h1.entry-title")?.text || doc.selectFirst(".entry-title")?.text || "").trim();
+        detail.description = doc.select(".description p").map(e => e.text.trim()).filter(Boolean).join(" ");
         detail.genre = doc.select(".genres a").map(e => e.text.trim()).filter(Boolean);
         const img = doc.selectFirst(".post-thumbnail img");
         let imageUrl = img ? (img.attr("data-src") || img.getSrc || "") : "";
+        if (imageUrl && imageUrl.startsWith("data:")) imageUrl = img ? (img.attr("data-src") || "") : "";
         if (imageUrl && imageUrl.startsWith("//")) imageUrl = "https:" + imageUrl;
         detail.imageUrl = imageUrl.replace("/w185/", "/w500/");
         detail.status = 5;
 
         const episodes = [];
-        for (const post of doc.select("#episode_by_temp .post, .episodes .post")) {
-            const a = post.selectFirst("a[href]");
-            if (!a) continue;
-            let h = a.getHref || "";
-            if (h.startsWith(this.source.baseUrl)) h = h.substring(this.source.baseUrl.length);
-            const num = (post.selectFirst(".num-epi")?.text || "").trim();
-            episodes.push({ name: num ? `Episodio ${num}` : (post.text || "Episodio").trim(), url: h });
+        const seen = {};
+
+        const seasonEls = doc.select(".sel-temp a");
+        if (cleanUrl.includes("/serie/") && seasonEls.length > 0) {
+            for (const sEl of seasonEls) {
+                const post = sEl.attr("data-post");
+                const season = sEl.attr("data-season");
+                if (!post || !season) continue;
+                try {
+                    const ajaxRes = await this.client.post(`${this.source.baseUrl}/wp-admin/admin-ajax.php`, {
+                        ...this.getHeaders(fullUrl),
+                        "Origin": this.source.baseUrl,
+                        "Referer": fullUrl,
+                        "Content-Type": "application/x-www-form-urlencoded"
+                    }, `action=action_select_season&season=${encodeURIComponent(season)}&post=${encodeURIComponent(post)}`);
+                    const sDoc = new Document(ajaxRes.body);
+                    for (const art of sDoc.select("article")) {
+                        const a = art.selectFirst(".lnk-blk") || art.selectFirst("a");
+                        if (!a) continue;
+                        let h = a.getHref || "";
+                        if (!h.includes("/capitulo/")) continue;
+                        if (h.startsWith(this.source.baseUrl)) h = h.substring(this.source.baseUrl.length);
+                        if (seen[h]) continue;
+                        seen[h] = true;
+                        const num = (art.selectFirst(".num-epi")?.text || "").trim();
+                        const title = num ? `T${season} · Ep ${num.includes("x") ? num.split("x")[1] : num}` : (art.selectFirst(".entry-title")?.text || "Episodio").trim();
+                        episodes.push({ name: title, url: h });
+                    }
+                } catch (_) {}
+            }
         }
-        if (episodes.length === 0) episodes.push({ name: "Película", url: cleanUrl });
-        else episodes.reverse();
+
+        // Respaldo: leer solo enlaces /capitulo/ dentro de #episode_by_temp
+        if (episodes.length === 0 && cleanUrl.includes("/serie/")) {
+            for (const a of doc.select("a")) {
+                let h = a.getHref || "";
+                if (!h.includes("/capitulo/")) continue;
+                if (h.startsWith(this.source.baseUrl)) h = h.substring(this.source.baseUrl.length);
+                if (seen[h]) continue;
+                seen[h] = true;
+                episodes.push({ name: (a.text || "Episodio").trim() || "Episodio", url: h });
+            }
+        }
+
+        if (episodes.length === 0) {
+            episodes.push({ name: "Película", url: cleanUrl });
+        } else {
+            episodes.reverse();
+        }
         detail.episodes = episodes;
         return detail;
     }
@@ -102,46 +145,10 @@ class DefaultExtension extends MProvider {
         const resolutions = ["1080p", "720p", "480p"];
         const hosts = ["Mp4Upload", "Voe", "YourUpload", "Okru", "StreamTape", "StreamWish", "VidHide", "Dood", "VidGuard"];
         return [
-            {
-                key: "lang",
-                listPreference: {
-                    title: "Preferred Language",
-                    summary: "Idioma preferido",
-                    valueIndex: 0,
-                    entries: languages,
-                    entryValues: languages
-                }
-            },
-            {
-                key: "type",
-                listPreference: {
-                    title: "Preferred Type",
-                    summary: "Doblado o Subtitulado",
-                    valueIndex: 0,
-                    entries: types,
-                    entryValues: types
-                }
-            },
-            {
-                key: "res",
-                listPreference: {
-                    title: "Preferred Resolution",
-                    summary: "Resolución preferida",
-                    valueIndex: 0,
-                    entries: resolutions,
-                    entryValues: resolutions
-                }
-            },
-            {
-                key: "host",
-                listPreference: {
-                    title: "Preferred Host",
-                    summary: "Servidor preferido",
-                    valueIndex: 0,
-                    entries: hosts,
-                    entryValues: hosts
-                }
-            }
+            { key: "lang", listPreference: { title: "Preferred Language", summary: "Idioma preferido", valueIndex: 0, entries: languages, entryValues: languages } },
+            { key: "type", listPreference: { title: "Preferred Type", summary: "Doblado o Subtitulado", valueIndex: 0, entries: types, entryValues: types } },
+            { key: "res", listPreference: { title: "Preferred Resolution", summary: "Resolución preferida", valueIndex: 0, entries: resolutions, entryValues: resolutions } },
+            { key: "host", listPreference: { title: "Preferred Host", summary: "Servidor preferido", valueIndex: 0, entries: hosts, entryValues: hosts } }
         ];
     }
 }
