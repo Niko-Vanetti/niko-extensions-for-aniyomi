@@ -6,7 +6,7 @@ const mangayomiSources = [{
     "iconUrl": "https://latanime.org/favicon.ico",
     "typeSource": "single",
     "itemType": 1,
-    "version": "0.1.2",
+    "version": "0.1.4",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "anime/src/es/latanime.js"
@@ -147,7 +147,7 @@ class DefaultExtension extends MProvider {
                 videos.push.apply(videos, p.value);
             }
         }
-        return sortVideos(videos);
+        try { return sortVideos(videos); } catch (e) { return videos; }
     }
     getFilterList() {
         return [];

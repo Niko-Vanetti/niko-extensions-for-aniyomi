@@ -6,7 +6,7 @@ const mangayomiSources = [{
     "iconUrl": "https://legionanime.club/favicon.ico",
     "typeSource": "single",
     "itemType": 1,
-    "version": "0.1.3",
+    "version": "0.1.4",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "anime/src/es/legionanime.js"
@@ -86,10 +86,57 @@ class DefaultExtension extends MProvider {
         for (const p of (await Promise.allSettled(promises))) {
             if (p.status === "fulfilled" && Array.isArray(p.value)) videos.push.apply(videos, p.value);
         }
-        return sortVideos(videos);
+        try { return sortVideos(videos); } catch (e) { return videos; }
     }
     getFilterList() { return []; }
-    getSourcePreferences() { return []; }
+    getSourcePreferences() {
+        const languages = ["Español"];
+        const types = ["Dub", "Sub"];
+        const resolutions = ["1080p", "720p", "480p"];
+        const hosts = ["Mp4Upload", "Voe", "YourUpload", "Okru", "StreamTape", "StreamWish", "VidHide", "Dood", "VidGuard"];
+        return [
+            {
+                key: "lang",
+                listPreference: {
+                    title: "Preferred Language",
+                    summary: "Idioma preferido",
+                    valueIndex: 0,
+                    entries: languages,
+                    entryValues: languages
+                }
+            },
+            {
+                key: "type",
+                listPreference: {
+                    title: "Preferred Type",
+                    summary: "Doblado o Subtitulado",
+                    valueIndex: 0,
+                    entries: types,
+                    entryValues: types
+                }
+            },
+            {
+                key: "res",
+                listPreference: {
+                    title: "Preferred Resolution",
+                    summary: "Resolución preferida",
+                    valueIndex: 0,
+                    entries: resolutions,
+                    entryValues: resolutions
+                }
+            },
+            {
+                key: "host",
+                listPreference: {
+                    title: "Preferred Host",
+                    summary: "Servidor preferido",
+                    valueIndex: 0,
+                    entries: hosts,
+                    entryValues: hosts
+                }
+            }
+        ];
+    }
 }
 
 /***************************************************************************************************
