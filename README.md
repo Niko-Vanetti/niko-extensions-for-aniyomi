@@ -1,31 +1,21 @@
-## Donation
+# Niko Extensions for Aniyomi — Código fuente (Anime)
 
-Support this project by helping keep the servers up
+Rama con el código fuente Kotlin/Gradle de las extensiones de anime en español reparadas para Aniyomi (basado en `Kohi-den/extensions-source`).
 
-[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/T6T3124BZN)
+## Instalar las extensiones compiladas
 
-## Guide
+Los APKs compilados e índices viven en la rama `main`. En Aniyomi ve a **Más → Ajustes → Navegar → Repositorios de extensiones de anime → Añadir** y pega:
 
-just paste this into your anime repo 
+```text
+https://raw.githubusercontent.com/Niko-Vanetti/niko-extensions-for-aniyomi/main/anime/index.min.json
 ```
-https://kohiden.xyz/Kohi-den/extensions/raw/branch/main/index.min.json
+
+## Compilar una extensión
+
+```bash
+./gradlew :src:es:latanime:assembleDebug
 ```
-If your interested in installing just the apks they can be found [Here](https://kohiden.xyz/Kohi-den/extensions/src/branch/main/apk)
 
-## Support Server
+## Aviso
 
-Join the [Discord](https://discord.gg/vut4mmXQzU) for updates and announcements
-
-and please check the discord BEFORE making an issue 
-
-## Contributing
-
-[Template](https://github.com/aniyomiorg/aniyomi-extensions/blob/master/CONTRIBUTING.md)
-
-## Disclaimer
-
-This project does not have any affiliation with the content providers available.
-This project is not affiliated with Aniyomi.
-Don't ask for help about these extensions at the official support means of Aniyomi.
-
-All credits to the codebase goes to the original contributors.
+Este proyecto no tiene afiliación con Aniyomi ni con los proveedores de contenido. Todo el crédito de la base original corresponde a sus autores y colaboradores.
