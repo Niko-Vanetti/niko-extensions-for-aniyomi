@@ -32,7 +32,7 @@ class DefaultExtension extends MProvider {
             const type = p.type || "movies";
             if (!p.title) continue;
             let imageUrl = (p.images && (p.images.poster || p.images.backdrop)) || p.poster || "";
-            if (imageUrl && imageUrl.startsWith("/")) imageUrl = "https://image.tmdb.org/t/p/w500" + imageUrl;
+            if (imageUrl && imageUrl.startsWith("/")) imageUrl = "https://lamovie.org/wp-content/uploads" + imageUrl;
             list.push({ name: p.title, imageUrl, link: `${type}|${id}|${slug}` });
         }
         const pagination = data.pagination || {};

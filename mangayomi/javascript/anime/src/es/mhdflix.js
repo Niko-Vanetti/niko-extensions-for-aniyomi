@@ -24,11 +24,11 @@ class DefaultExtension extends MProvider {
     mapMedia(arr) {
         const list = [];
         for (const m of (arr || [])) {
-            const id = m.id || m.id_media || m.id_peliculas || m.id_series;
+            const id = m.idMedia || m.id || m.id_media || m.id_peliculas || m.id_series;
             if (!id) continue;
             const name = m.title || m.titulo || m.name || "";
             if (!name) continue;
-            let imageUrl = m.poster || m.imagen || m.backdrop || "";
+            let imageUrl = m.poster_path || m.poster || m.imagen || m.backdrop || "";
             if (imageUrl && !imageUrl.startsWith("http")) imageUrl = "https://image.tmdb.org/t/p/w500" + imageUrl;
             list.push({ name, imageUrl, link: `/api/media/${id}` });
         }

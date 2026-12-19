@@ -6,48 +6,62 @@ const mangayomiSources = [{
     "iconUrl": "https://legionanime.club/favicon.ico",
     "typeSource": "single",
     "itemType": 1,
-    "version": "0.1.0",
+    "version": "0.1.3",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "anime/src/es/legionanime.js"
 }];
 
+const LEGION_JSON_HDR = "{\"mob3\":\"wj2fea7esGZ44ef\",\"mob\":\"ca-app-pub-8704883736496335~2640452466\",\"mob2\":\"ca-app-pub-8704883736496335/7509635763\",\"laltx\":\"ca-app-pub-7457591504273346/96408526573970637unleinunleba\",\"language\":\"es\",\"isDeb\":false,\"mobx\":\"ca-app-pub-7457591504273346~4714978974\",\"loadLvl\":1,\"code_name\":\"emu64xa\",\"vcode\":\"2.0.2.6\",\"platform\":\"13\",\"lalt\":\"ca-app-pub-8704883736496335/71217888083970637unleinunleba\",\"kind_device\":\"0\",\"manufacturer\":\"Google\",\"som\":\"android\",\"device_name\":\"Sdk_gphone64_x86_64\",\"player_id\":\"50dfea02-9f24-4116-902b-a726146da421\",\"mobf\":\"ca-app-pub-8704883736496335/2195575817\",\"ipv6\":\"FE80::6898:34FF:FE32:E13E\",\"root\":\"0\",\"eth\":\"02:00:00:00:00:00\",\"tel\":\"XXX-XXX-XXX\",\"UUID\":\"00000000-0001-a657-0001-aad30001b11d\",\"yek\":\"bqUgI4l339bqQbnz\",\"moned\":false,\"lvl_sign\":1,\"mobfx\":\"ca-app-pub-7457591504273346/1377852271\",\"device_id\":\"\",\"orp\":false,\"modelo\":\"sdk_gphone64_x86_64\",\"market_name\":\"Sdk_gphone64_x86_64\",\"token\":\"es\",\"isSign\":true,\"malt\":\"ca-app-pub-8704883736496335/7121788808\",\"maltx\":\"ca-app-pub-7457591504273346/9640852657\",\"api_lvl\":\"33\",\"package_version\":\"50\",\"kind_release\":0,\"ipLocal\":\"10.0.2.15\",\"mob2x\":\"ca-app-pub-7457591504273346/9640852657\",\"wlan\":\"02:00:00:00:00:00\",\"inmo\":\"a3c41c881e7f4bc982db32a889eb9e57\",\"inst\":\"\",\"package_name\":\"aplicaciones.paleta.legionanimefull\",\"androidID\":\"b70a95e4fda18f3c\"}";
+const LEGION_API_KEY = "pM7VYr2bBG2plWQp";
+const LEGION_IMG_BASE = "https://la-space-4.sfo2.cdn.digitaloceanspaces.com/";
+
 class DefaultExtension extends MProvider {
     constructor() { super(); this.client = new Client(); }
     getHeaders(url) {
         return {
-            "User-Agent": "okhttp/4.9.3",
+            "User-Agent": "android l3gi0n4N1mE %E6%9C%AC%E7%89%A9",
+            "json": LEGION_JSON_HDR,
             "Content-Type": "application/x-www-form-urlencoded"
         };
     }
     parseList(body) {
+        if (!body || !body.trim().startsWith("{")) return { list: [], hasNextPage: false };
         const json = JSON.parse(body);
-        const rows = (json.response && json.response.results) || json.response || [];
+        const rows = Array.isArray(json.response) ? json.response : [];
         const list = [];
-        for (const r of (Array.isArray(rows) ? rows : [])) {
-            const id = r.id || r.anime_id;
-            const name = r.name || r.nombre || "";
+        for (const r of rows) {
+            const id = r.id;
+            const name = r.nombre || r.name || "";
             if (!id || !name) continue;
-            const imageUrl = r.img_url || r.imagen || "";
+            const img = r.img_url || "";
+            const imageUrl = img.startsWith("http") ? img : (img ? LEGION_IMG_BASE + img : "");
             list.push({ name, imageUrl, link: `/v1/episodes/${id}` });
         }
-        return { list, hasNextPage: list.length >= 20 };
+        return { list, hasNextPage: list.length >= 24 };
     }
     async getPopular(page) {
-        const res = await this.client.post(`${this.source.baseUrl}/v1/animes`, this.getHeaders(), `order=popular&page=${page}`);
+        const offset = (page - 1) * 24;
+        const url = `${this.source.baseUrl}/v2/directories?studio=0&not_genre=&year=&orderBy=4&language=&type=&duration=&search=&letter=0&limit=24&genre=&season=&page=${offset}&status=`;
+        const res = await this.client.post(url, this.getHeaders(url), `apyki=${LEGION_API_KEY}`);
         return this.parseList(res.body);
     }
     async getLatestUpdates(page) {
-        const res = await this.client.post(`${this.source.baseUrl}/v1/animes`, this.getHeaders(), `order=latest&page=${page}`);
+        const offset = (page - 1) * 24;
+        const url = `${this.source.baseUrl}/v2/directories?studio=0&not_genre=&year=&orderBy=2&language=&type=&duration=&search=&letter=0&limit=24&genre=&season=&page=${offset}&status=`;
+        const res = await this.client.post(url, this.getHeaders(url), `apyki=${LEGION_API_KEY}`);
         return this.parseList(res.body);
     }
     async search(query, page, filters) {
+        const offset = (page - 1) * 24;
         const q = encodeURIComponent(query.trim());
-        const res = await this.client.post(`${this.source.baseUrl}/v1/animes`, this.getHeaders(), `search=${q}&page=${page}`);
+        const url = `${this.source.baseUrl}/v2/directories?studio=0&not_genre=&year=&orderBy=4&language=&type=&duration=&search=${q}&letter=0&limit=24&genre=&season=&page=${offset}&status=`;
+        const res = await this.client.post(url, this.getHeaders(url), `apyki=${LEGION_API_KEY}`);
         return this.parseList(res.body);
     }
     async getDetail(url) {
-        const res = await this.client.get(`${this.source.baseUrl}${url}`, this.getHeaders());
+        const fullUrl = `${this.source.baseUrl}${url}`;
+        const res = await this.client.get(fullUrl, this.getHeaders(fullUrl));
         const json = JSON.parse(res.body);
         const eps = (json.response && json.response.episodes) || [];
         const episodes = eps.map(ep => ({
@@ -58,7 +72,8 @@ class DefaultExtension extends MProvider {
         return { name: "", imageUrl: "", description: "", genre: [], status: 5, episodes };
     }
     async getVideoList(url) {
-        const res = await this.client.post(`${this.source.baseUrl}${url}`, this.getHeaders(), "");
+        const fullUrl = `${this.source.baseUrl}${url}`;
+        const res = await this.client.post(fullUrl, this.getHeaders(fullUrl), `apyki=${LEGION_API_KEY}`);
         const json = JSON.parse(res.body);
         const links = (json.response && json.response.links) || json.response || [];
         const promises = [];
