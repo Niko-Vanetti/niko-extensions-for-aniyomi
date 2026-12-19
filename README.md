@@ -1,34 +1,49 @@
-# Niko Extensions for Aniyomi
+# Niko Extensions (Aniyomi + Mangayomi)
 
-Repositorio unificado de extensiones de **anime** y **manga** en español para [Aniyomi](https://aniyomi.org/).
+Repositorio unificado de extensiones de **anime** y **manga** en español para **[Aniyomi](https://aniyomi.org/)** (Android, `.apk`) y **[Mangayomi](https://github.com/kodjodevf/mangayomi)** (PC / Android / iOS, `.js`).
 
-## Cómo añadirlo en Aniyomi
+---
 
-Aniyomi separa los repositorios de anime y manga, así que debes añadir cada enlace en su sección correspondiente:
+## 1. Aniyomi (Android — APKs)
 
-### Extensiones de Anime
+En Aniyomi: **Más → Ajustes → Navegar → Repositorios de extensiones** y pega cada enlace en su sección:
 
-En Aniyomi: **Más → Ajustes → Navegar → Repositorios de extensiones de anime → Añadir** y pega:
+- **Anime** (`anime/` — 11 extensiones):
+  ```text
+  https://raw.githubusercontent.com/Niko-Vanetti/niko-extensions-for-aniyomi/main/anime/index.min.json
+  ```
+- **Manga** (`manga/` — 5 extensiones):
+  ```text
+  https://raw.githubusercontent.com/Niko-Vanetti/niko-extensions-for-aniyomi/main/manga/index.min.json
+  ```
 
-```text
-https://raw.githubusercontent.com/Niko-Vanetti/niko-extensions-for-aniyomi/main/anime/index.min.json
-```
+---
 
-### Extensiones de Manga
+## 2. Mangayomi (PC / Android / iOS — JavaScript)
 
-En Aniyomi: **Más → Ajustes → Navegar → Repositorios de extensiones de manga → Añadir** y pega:
+> ⚠️ Los enlaces de Aniyomi (`.apk`) **no** funcionan en Mangayomi. Usa estos enlaces específicos:
 
-```text
-https://raw.githubusercontent.com/Niko-Vanetti/niko-extensions-for-aniyomi/main/manga/index.min.json
-```
+En Mangayomi: **Más → Ajustes → Explorar → Gestionar URLs del repositorio** y pega cada enlace en su sección:
 
-Después abre la pestaña **Extensiones** (Anime o Manga) e instala las que quieras. La primera vez, Aniyomi te pedirá confiar en la firma del autor.
+- **Anime** (`mangayomi/anime_index.json` — `Latanime`, `AnimeAV1`, `TioAnime`):
+  ```text
+  https://raw.githubusercontent.com/Niko-Vanetti/niko-extensions-for-aniyomi/main/mangayomi/anime_index.json
+  ```
+- **Manga** (`mangayomi/index.json` — `MangaDex` + 37 fuentes en español):
+  ```text
+  https://raw.githubusercontent.com/Niko-Vanetti/niko-extensions-for-aniyomi/main/mangayomi/index.json
+  ```
+
+Después de añadir los enlaces:
+1. Ve a **Explorar** (icono de brújula, **no** `Biblioteca`).
+2. Entra a **Extensiones** (Anime o Manga), borra el texto del buscador, filtra por **Español** e **instala** las fuentes.
+3. Cambia a la pestaña **Fuentes** para buscar anime o manga.
 
 ---
 
 ## Extensiones incluidas
 
-### Anime (`anime/`) — 11 extensiones
+### Aniyomi — Anime (`anime/`, 11 APKs)
 
 | Extensión | Versión | Idioma | Sitio |
 | --- | --- | --- | --- |
@@ -44,7 +59,7 @@ Después abre la pestaña **Extensiones** (Anime o Manga) e instala las que quie
 | MhdFlix | `14.103` | `es` | `ww2.mhdflix.com` |
 | TVAnime | `14.3` | `es` | `tvanime.tv` |
 
-### Manga (`manga/`) — 5 extensiones
+### Aniyomi — Manga (`manga/`, 5 APKs)
 
 | Extensión | Versión | Idioma |
 | --- | --- | --- |
@@ -54,15 +69,30 @@ Después abre la pestaña **Extensiones** (Anime o Manga) e instala las que quie
 | MangaOni | `1.5.1` | `es` |
 | ZonaTMO.org (unoriginal) | `1.5.5` | `es` |
 
+### Mangayomi — Anime (`mangayomi/anime_index.json`, 3 fuentes JS)
+
+| Extensión | Versión | Idioma | Sitio |
+| --- | --- | --- | --- |
+| Latanime | `0.1.0` | `es` | `latanime.org` |
+| AnimeAV1 | `0.1.0` | `es` | `animeav1.com` |
+| TioAnime | `0.1.12` | `es` | `tioanime.com` |
+
+### Mangayomi — Manga (`mangayomi/index.json`, 38 fuentes)
+
+Incluye **MangaDex** (`es`, alojado en este repo) más 37 fuentes en español compatibles con Mangayomi.
+
 ---
 
 ## Estructura del repositorio
 
-- **Rama `main`**: APKs compilados e índices listos para Aniyomi (`anime/` y `manga/`).
-- **Rama `source-anime`**: código fuente Kotlin/Gradle de las extensiones de anime reparadas (basado en `Kohi-den/extensions-source`).
-- **Rama `source-manga`**: parches de código fuente de las extensiones de manga adaptadas a Aniyomi lib `1.5` (basado en `keiyoushi/extensions-source`).
+- **Rama `main`**:
+  - `anime/` — APKs e índice de anime para **Aniyomi**.
+  - `manga/` — APKs e índice de manga para **Aniyomi**.
+  - `mangayomi/` — índices JSON y scripts JavaScript para **Mangayomi** (anime y manga).
+- **Rama `source-anime`**: código fuente Kotlin/Gradle de las extensiones de anime de Aniyomi (basado en `Kohi-den/extensions-source`).
+- **Rama `source-manga`**: parches de código fuente de las extensiones de manga de Aniyomi lib `1.5` (basado en `keiyoushi/extensions-source`).
 
 ## Notas
 
-- Los APK están firmados con una clave de depuración; la huella SHA-256 está declarada en `anime/repo.json` y `manga/repo.json`.
-- Proyecto personal sin afiliación con Aniyomi ni con los sitios consultados por las extensiones.
+- Los APK de Aniyomi están firmados con una clave de depuración; la huella SHA-256 está en `anime/repo.json` y `manga/repo.json`.
+- Proyecto personal sin afiliación con Aniyomi, Mangayomi ni los sitios consultados.
