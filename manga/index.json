@@ -1,0 +1,62 @@
+[
+    {
+        "name":  "Tachiyomi: MangaDex",
+        "pkg":  "eu.kanade.tachiyomi.extension.all.mangadex",
+        "apk":  "tachiyomi-all.mangadex-v1.5.4.apk",
+        "lang":  "all",
+        "code":  4,
+        "version":  "1.5.4",
+        "nsfw":  0,
+        "sources":  [
+
+                    ]
+    },
+    {
+        "name":  "Tachiyomi: HeavenManga",
+        "pkg":  "eu.kanade.tachiyomi.extension.es.heavenmanga",
+        "apk":  "tachiyomi-es.heavenmanga-v1.5.2.apk",
+        "lang":  "es",
+        "code":  2,
+        "version":  "1.5.2",
+        "nsfw":  0,
+        "sources":  [
+
+                    ]
+    },
+    {
+        "name":  "Tachiyomi: InManga",
+        "pkg":  "eu.kanade.tachiyomi.extension.es.inmanga",
+        "apk":  "tachiyomi-es.inmanga-v1.5.2.apk",
+        "lang":  "es",
+        "code":  2,
+        "version":  "1.5.2",
+        "nsfw":  0,
+        "sources":  [
+
+                    ]
+    },
+    {
+        "name":  "Tachiyomi: MangaOni",
+        "pkg":  "eu.kanade.tachiyomi.extension.es.mangamx",
+        "apk":  "tachiyomi-es.mangamx-v1.5.1.apk",
+        "lang":  "es",
+        "code":  1,
+        "version":  "1.5.1",
+        "nsfw":  0,
+        "sources":  [
+
+                    ]
+    },
+    {
+        "name":  "Tachiyomi: ZonaTMO.org (unoriginal)",
+        "pkg":  "eu.kanade.tachiyomi.extension.es.zonatmoorgunoriginal",
+        "apk":  "tachiyomi-es.zonatmoorgunoriginal-v1.5.5.apk",
+        "lang":  "es",
+        "code":  5,
+        "version":  "1.5.5",
+        "nsfw":  0,
+        "sources":  [
+
+                    ]
+    }
+]
