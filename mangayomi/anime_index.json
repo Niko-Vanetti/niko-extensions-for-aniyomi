@@ -188,7 +188,7 @@
     "hasCloudflare": false,
     "sourceCodeUrl": "https://raw.githubusercontent.com/Niko-Vanetti/niko-extensions-for-aniyomi/main/mangayomi/javascript/anime/src/es/mhdflix.js",
     "apiUrl": "https://core.mhdflix.com",
-    "version": "0.1.5",
+    "version": "0.1.6",
     "isManga": false,
     "itemType": 1,
     "isFullData": false,

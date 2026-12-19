@@ -6,7 +6,7 @@ const mangayomiSources = [{
     "iconUrl": "https://ww2.mhdflix.com/favicon.ico",
     "typeSource": "single",
     "itemType": 1,
-    "version": "0.1.5",
+    "version": "0.1.6",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "anime/src/es/mhdflix.js"
@@ -49,14 +49,31 @@ class DefaultExtension extends MProvider {
         return { list, hasNextPage: list.length >= 15 };
     }
     async search(query, page, filters) {
-        const q = encodeURIComponent(query.trim());
-        if (!q) return await this.getPopular(page);
-        const res = await this.client.post(`https://core.mhdflix.com/api/search/query`, {
-            ...this.getHeaders(this.source.baseUrl),
-            "Content-Type": "application/json"
-        }, JSON.stringify({ query: query.trim() }));
-        const data = JSON.parse(res.body);
-        return { list: this.mapMedia(Array.isArray(data) ? data : (data.data || [])), hasNextPage: false };
+        const qRaw = query.trim();
+        if (!qRaw) return await this.getPopular(page);
+        // Intento 1: POST /api/search/query con objeto (como espera Mangayomi QuickJS)
+        try {
+            const res = await this.client.post(`https://core.mhdflix.com/api/search/query`, {
+                ...this.getHeaders(this.source.baseUrl),
+                "Content-Type": "application/json"
+            }, { query: qRaw });
+            const data = JSON.parse(res.body);
+            const list = this.mapMedia(Array.isArray(data) ? data : (data.data || []));
+            if (list.length > 0) return { list, hasNextPage: false };
+        } catch (_) {}
+        // Intento 2 (respaldo seguro): filtrar el índice /api/seo/medias localmente por slug
+        const res2 = await this.client.get(`https://core.mhdflix.com/api/seo/medias`, this.getHeaders(this.source.baseUrl));
+        const data2 = JSON.parse(res2.body);
+        const needle = qRaw.toLowerCase().replace(/\s+/g, "-");
+        const needlePlain = qRaw.toLowerCase();
+        const all = Array.isArray(data2) ? data2 : (data2.data || data2.medias || []);
+        const filtered = all.filter(m => {
+            const s = String(m.slug || "").toLowerCase();
+            const tt = String(m.title || "").toLowerCase();
+            return s.includes(needle) || s.replace(/-/g, " ").includes(needlePlain) || tt.includes(needlePlain);
+        });
+        const list = this.mapMedia(filtered.slice(0, 40));
+        return { list, hasNextPage: false };
     }
     async getDetail(url) {
         const id = url.split("/").pop();
