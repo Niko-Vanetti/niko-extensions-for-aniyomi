@@ -6,7 +6,7 @@ const mangayomiSources = [{
     "iconUrl": "https://zonatmo.org/favicon.ico",
     "typeSource": "single",
     "itemType": 0,
-    "version": "0.1.0",
+    "version": "0.1.1",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "manga/src/es/zonatmoorgunoriginal.js"
@@ -25,7 +25,7 @@ class DefaultExtension extends MProvider {
         const doc = new Document(res.body);
         const list = [];
         for (const el of doc.select("#library-grid .element")) {
-            const a = el.selectFirst("a[href*=/library/]");
+            const a = el.selectFirst("a[href*='/library/']");
             if (!a) continue;
             let link = a.getHref || "";
             if (link.startsWith(this.source.baseUrl)) link = link.substring(this.source.baseUrl.length);
@@ -33,7 +33,7 @@ class DefaultExtension extends MProvider {
             const imageUrl = a.selectFirst("img.cover-bg-img")?.getSrc || a.selectFirst("img")?.getSrc || "";
             if (name && link) list.push({ name, imageUrl, link });
         }
-        return { list, hasNextPage: doc.selectFirst("a[rel=next]") != null };
+        return { list, hasNextPage: doc.selectFirst("a[rel='next']") != null };
     }
     async getPopular(page) { return await this.parseGrid(`${this.source.baseUrl}/biblioteca?order_item=likes_count&order_dir=desc&_pg=1&page=${page}`); }
     async getLatestUpdates(page) {
@@ -41,7 +41,7 @@ class DefaultExtension extends MProvider {
         const doc = new Document(res.body);
         const list = [];
         for (const el of doc.select(".upload-file-row")) {
-            const a = el.selectFirst("a[href*=/library/]") || el.selectFirst("a");
+            const a = el.selectFirst("a[href*='/library/']") || el.selectFirst("a");
             if (!a) continue;
             let link = a.getHref || "";
             if (link.startsWith(this.source.baseUrl)) link = link.substring(this.source.baseUrl.length);
@@ -49,7 +49,7 @@ class DefaultExtension extends MProvider {
             const imageUrl = el.selectFirst("img.upc__img")?.getSrc || "";
             if (name && link) list.push({ name, imageUrl, link });
         }
-        return { list, hasNextPage: doc.selectFirst("a[rel=next]") != null };
+        return { list, hasNextPage: doc.selectFirst("a[rel='next']") != null };
     }
     async search(query, page, filters) {
         const q = encodeURIComponent(query.trim());
@@ -70,10 +70,10 @@ class DefaultExtension extends MProvider {
         };
         for (const row of doc.select("li.upload-link")) {
             const num = row.attr("data-chapter-number") || "";
-            for (const link of row.select(".chapter-detail a[href*=/view_uploads/]")) {
+            for (const link of row.select(".chapter-detail a[href*='/view_uploads/']")) {
                 let h = link.getHref || "";
                 if (h.startsWith(this.source.baseUrl)) h = h.substring(this.source.baseUrl.length);
-                const scan = (link.parent()?.selectFirst("a[href*=/groups/]")?.text || "").trim();
+                const scan = (link.parent()?.selectFirst("a[href*='/groups/']")?.text || "").trim();
                 detail.chapters.push({ name: num ? `Capítulo ${num}` : "Capítulo", url: h, scanlator: scan });
             }
         }

@@ -6,7 +6,7 @@ const mangayomiSources = [{
     "iconUrl": "https://www3.homecine.to/favicon.ico",
     "typeSource": "single",
     "itemType": 1,
-    "version": "0.1.0",
+    "version": "0.1.1",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "anime/src/es/homecine.js"
@@ -36,7 +36,7 @@ class DefaultExtension extends MProvider {
             if (!name || !link) continue;
             list.push({ name, imageUrl, link });
         }
-        const hasNextPage = doc.selectFirst("a.next, a[rel=next]") != null || list.length >= 16;
+        const hasNextPage = doc.selectFirst("a.next, a[rel='next']") != null || list.length >= 16;
         return { list, hasNextPage };
     }
     async getPopular(page) { return await this.parseCatalog(`${this.source.baseUrl}/series/page/${page}`); }
@@ -55,7 +55,7 @@ class DefaultExtension extends MProvider {
         detail.name = (doc.selectFirst(".mvic-desc h3")?.text || doc.selectFirst("h1")?.text || "").trim();
         detail.description = (doc.selectFirst(".mvic-desc .desc")?.text || "").trim();
         detail.genre = doc.select(".mvici-left p a").map(e => e.text.trim()).filter(Boolean);
-        const og = doc.selectFirst("meta[property=og:image]")?.attr("content") || "";
+        const og = doc.selectFirst("meta[property='og:image']")?.attr("content") || "";
         detail.imageUrl = og || doc.selectFirst(".thumb img")?.getSrc || "";
         detail.status = 5;
 
@@ -78,7 +78,7 @@ class DefaultExtension extends MProvider {
         const res = await this.client.get(fullUrl, this.getHeaders(fullUrl));
         const doc = new Document(res.body);
         const promises = [];
-        for (const tab of doc.select("#player2 > div[id^=tab]")) {
+        for (const tab of doc.select("#player2 > div[id^='tab']")) {
             let src = (tab.selectFirst("iframe")?.getSrc || "").trim();
             if (!src) continue;
             if (src.startsWith("//")) src = "https:" + src;

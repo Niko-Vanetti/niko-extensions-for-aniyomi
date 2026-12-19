@@ -6,7 +6,7 @@ const mangayomiSources = [{
     "iconUrl": "https://latanime.org/favicon.ico",
     "typeSource": "single",
     "itemType": 1,
-    "version": "0.1.0",
+    "version": "0.1.1",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "anime/src/es/latanime.js"
@@ -26,7 +26,7 @@ class DefaultExtension extends MProvider {
     async parseAnimeList(url) {
         const res = await this.client.get(url, this.getHeaders(url));
         const doc = new Document(res.body);
-        const anchors = doc.select("a[href*=/anime/]");
+        const anchors = doc.select("article a");
         const seen = {};
         const list = [];
 
@@ -60,7 +60,7 @@ class DefaultExtension extends MProvider {
             seen[link] = item;
             list.push(item);
         }
-        const hasNextPage = doc.selectFirst("ul.pagination > li.active ~ li a") != null;
+        const hasNextPage = doc.selectFirst("a[rel='next']") != null;
         return { list, hasNextPage };
     }
     async getPopular(page) {
@@ -92,7 +92,7 @@ class DefaultExtension extends MProvider {
         const titleEl = doc.selectFirst("h1, h2");
         detail.name = titleEl ? titleEl.text.trim() : "";
 
-        const imgEl = doc.selectFirst(".serieimgficha img, .seriesimg img, img[src*=/portadas/], img");
+        const imgEl = doc.selectFirst(".serieimgficha img, .seriesimg img, img[src*='/portadas/'], img");
         let imageUrl = imgEl ? (imgEl.attr("data-src") || imgEl.getSrc || "") : "";
         if (imageUrl && imageUrl.startsWith("/")) imageUrl = this.source.baseUrl + imageUrl;
         detail.imageUrl = imageUrl;
@@ -100,12 +100,12 @@ class DefaultExtension extends MProvider {
         const descEl = doc.selectFirst("p.my-2.opacity-75, .opacity-75, p.sinopsis");
         detail.description = descEl ? descEl.text.trim() : "";
 
-        detail.genre = doc.select("a[href*=genero]").map(e => e.text.trim()).filter(g => g.length > 0);
+        detail.genre = doc.select("a[href*='genero']").map(e => e.text.trim()).filter(g => g.length > 0);
         detail.status = this.statusFromString(doc.text);
 
         const epMap = {};
         const episodes = [];
-        for (const a of doc.select("a[href*=/ver/]")) {
+        for (const a of doc.select("a[href*='/ver/']")) {
             let href = a.getHref;
             if (!href) continue;
             if (href.startsWith(this.source.baseUrl)) href = href.substring(this.source.baseUrl.length);

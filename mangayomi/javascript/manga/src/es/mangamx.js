@@ -6,7 +6,7 @@ const mangayomiSources = [{
     "iconUrl": "https://manga-oni.com/favicon.ico",
     "typeSource": "single",
     "itemType": 0,
-    "version": "0.1.0",
+    "version": "0.1.1",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "manga/src/es/mangamx.js"
@@ -32,14 +32,14 @@ class DefaultExtension extends MProvider {
             const name = (a.selectFirst("div:nth-child(2)")?.text || a.text || "").trim();
             if (name && link) list.push({ name, imageUrl, link });
         }
-        return { list, hasNextPage: doc.selectFirst("ul.pagination a[rel=next]") != null };
+        return { list, hasNextPage: doc.selectFirst("ul.pagination a[rel='next']") != null };
     }
     async getLatestUpdates(page) {
         const res = await this.client.get(`${this.source.baseUrl}/recientes?p=${page}`, this.getHeaders());
         const doc = new Document(res.body);
         const list = [];
         for (const el of doc.select("div._1bJU3")) {
-            const a = el.selectFirst("a[data-test=latest-update-name]") || el.selectFirst("a");
+            const a = el.selectFirst("a[data-test='latest-update-name']") || el.selectFirst("a");
             if (!a) continue;
             let link = a.getHref || "";
             if (link.startsWith(this.source.baseUrl)) link = link.substring(this.source.baseUrl.length);
@@ -48,7 +48,7 @@ class DefaultExtension extends MProvider {
             const name = (a.text || "").trim();
             if (name && link) list.push({ name, imageUrl, link });
         }
-        return { list, hasNextPage: doc.selectFirst("ul.pagination a[rel=next]") != null };
+        return { list, hasNextPage: doc.selectFirst("ul.pagination a[rel='next']") != null };
     }
     async search(query, page, filters) {
         const q = encodeURIComponent(query.trim());
@@ -66,7 +66,7 @@ class DefaultExtension extends MProvider {
             const name = (a.text || "").trim();
             if (name && link) list.push({ name, imageUrl, link });
         }
-        return { list, hasNextPage: doc.selectFirst("ul.pagination a[rel=next]") != null };
+        return { list, hasNextPage: doc.selectFirst("ul.pagination a[rel='next']") != null };
     }
     async getDetail(url) {
         const fullUrl = url.startsWith("http") ? url : this.source.baseUrl + url;
@@ -74,7 +74,7 @@ class DefaultExtension extends MProvider {
         const doc = new Document(res.body);
         const detail = {
             name: (doc.selectFirst("h1")?.text || "").trim(),
-            imageUrl: doc.selectFirst("img[src*=cover]")?.getSrc || "",
+            imageUrl: doc.selectFirst("img[src*='cover']")?.getSrc || "",
             description: (doc.selectFirst("div#sinopsis")?.text || "").trim(),
             genre: doc.select("div#categ a").map(e => e.text.trim()).filter(Boolean),
             status: 5,

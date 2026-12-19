@@ -6,7 +6,7 @@ const mangayomiSources = [{
     "iconUrl": "https://ww1.animefenix.vip/favicon.ico",
     "typeSource": "single",
     "itemType": 1,
-    "version": "0.1.0",
+    "version": "0.1.1",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "anime/src/es/animefenixvip.js"
@@ -36,7 +36,7 @@ class DefaultExtension extends MProvider {
             if (!name || !link) continue;
             list.push({ name, imageUrl, link });
         }
-        const hasNextPage = doc.select("a[href*=pag=]").length > 0 && list.length >= 12;
+        const hasNextPage = doc.select("a[href*='pag=']").length > 0 && list.length >= 12;
         return { list, hasNextPage };
     }
     async getPopular(page) { return await this.parseCatalog(`${this.source.baseUrl}/animes?pag=${page}`); }
@@ -73,7 +73,7 @@ class DefaultExtension extends MProvider {
             episodes.push({ name: `Episodio ${num}`, url: epUrl });
         }
         if (episodes.length === 0) {
-            for (const a of doc.select("a[href*=/ver/]")) {
+            for (const a of doc.select("a[href*='/ver/']")) {
                 let h = a.getHref || "";
                 if (h.startsWith(this.source.baseUrl)) h = h.substring(this.source.baseUrl.length);
                 if (!h || seen[h]) continue;

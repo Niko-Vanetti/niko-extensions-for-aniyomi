@@ -6,7 +6,7 @@ const mangayomiSources = [{
     "iconUrl": "https://heavenmanga.com/favicon.ico",
     "typeSource": "single",
     "itemType": 0,
-    "version": "0.1.0",
+    "version": "0.1.1",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "manga/src/es/heavenmanga.js"
@@ -33,7 +33,7 @@ class DefaultExtension extends MProvider {
             const imageUrl = el.selectFirst("img")?.getSrc || "";
             if (name && link) list.push({ name, imageUrl, link });
         }
-        return { list, hasNextPage: doc.selectFirst("ul.pagination a[rel=next]") != null };
+        return { list, hasNextPage: doc.selectFirst("ul.pagination a[rel='next']") != null };
     }
     async getLatestUpdates(page) {
         const url = page === 1 ? this.source.baseUrl : `${this.source.baseUrl}?pages=${page}`;
@@ -49,7 +49,7 @@ class DefaultExtension extends MProvider {
             const imageUrl = el.selectFirst("img")?.getSrc || "";
             if (name && link) list.push({ name, imageUrl, link });
         }
-        return { list, hasNextPage: doc.selectFirst("ul.pagination a[rel=next]") != null };
+        return { list, hasNextPage: doc.selectFirst("ul.pagination a[rel='next']") != null };
     }
     async search(query, page, filters) {
         const q = encodeURIComponent(query.trim());
@@ -66,7 +66,7 @@ class DefaultExtension extends MProvider {
             const imageUrl = img ? (img.attr("data-src") || img.getSrc || "") : "";
             if (name && link) list.push({ name, imageUrl, link });
         }
-        return { list, hasNextPage: doc.selectFirst("ul.pagination a[rel=next]") != null };
+        return { list, hasNextPage: doc.selectFirst("ul.pagination a[rel='next']") != null };
     }
     async getDetail(url) {
         const fullUrl = url.startsWith("http") ? url : this.source.baseUrl + url;
