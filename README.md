@@ -25,11 +25,11 @@ En Aniyomi: **Más → Ajustes → Navegar → Repositorios de extensiones** y p
 
 En Mangayomi: **Más → Ajustes → Explorar → Gestionar URLs del repositorio** y pega cada enlace en su sección:
 
-- **Anime** (`mangayomi/anime_index.json` — `Latanime`, `AnimeAV1`):
+- **Anime** (`mangayomi/anime_index.json` — 11 extensiones):
   ```text
   https://raw.githubusercontent.com/Niko-Vanetti/niko-extensions-for-aniyomi/main/mangayomi/anime_index.json
   ```
-- **Manga** (`mangayomi/index.json` — `MangaDex`):
+- **Manga** (`mangayomi/index.json` — 5 extensiones):
   ```text
   https://raw.githubusercontent.com/Niko-Vanetti/niko-extensions-for-aniyomi/main/mangayomi/index.json
   ```
@@ -69,18 +69,31 @@ Después de añadir los enlaces:
 | MangaOni | `1.5.1` | `es` |
 | ZonaTMO.org (unoriginal) | `1.5.5` | `es` |
 
-### Mangayomi — Anime (`mangayomi/anime_index.json`, 2 fuentes JS)
+### Mangayomi — Anime (`mangayomi/anime_index.json`, 11 fuentes JS)
 
 | Extensión | Versión | Idioma | Sitio |
 | --- | --- | --- | --- |
 | Latanime | `0.1.0` | `es` | `latanime.org` |
 | AnimeAV1 | `0.1.0` | `es` | `animeav1.com` |
+| AnimeFenix.vip | `0.1.0` | `es` | `ww1.animefenix.vip` |
+| TVAnime | `0.1.0` | `es` | `tvanime.tv` |
+| GnulaHD | `0.1.0` | `es` | `gnulahd.cam` |
+| HomeCine | `0.1.0` | `es` | `www3.homecine.to` |
+| MetroSeries | `0.1.0` | `es` | `www3.seriesmetro.net` |
+| LocoPelis | `0.1.0` | `es` | `www.locopelis.com` |
+| MhdFlix | `0.1.0` | `es` | `ww2.mhdflix.com` |
+| LaMovie | `0.1.0` | `es` | `lamovie.org` |
+| LegionAnime | `0.1.0` | `es` | `legionanime.club` |
 
-### Mangayomi — Manga (`mangayomi/index.json`, 1 fuente JS)
+### Mangayomi — Manga (`mangayomi/index.json`, 5 fuentes JS)
 
 | Extensión | Versión | Idioma | Sitio |
 | --- | --- | --- | --- |
 | MangaDex | `0.1.4` | `es` | `mangadex.org` |
+| HeavenManga | `0.1.0` | `es` | `heavenmanga.com` |
+| InManga | `0.1.0` | `es` | `inmanga.com` |
+| MangaOni | `0.1.0` | `es` | `manga-oni.com` |
+| ZonaTMO.org (unoriginal) | `0.1.0` | `es` | `zonatmo.org` |
 
 ---
 
