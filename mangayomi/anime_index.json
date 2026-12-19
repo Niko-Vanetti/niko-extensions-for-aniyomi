@@ -144,7 +144,7 @@
     "hasCloudflare": false,
     "sourceCodeUrl": "https://raw.githubusercontent.com/Niko-Vanetti/niko-extensions-for-aniyomi/main/mangayomi/javascript/anime/src/es/metroseries.js",
     "apiUrl": "",
-    "version": "0.1.7",
+    "version": "0.1.8",
     "isManga": false,
     "itemType": 1,
     "isFullData": false,

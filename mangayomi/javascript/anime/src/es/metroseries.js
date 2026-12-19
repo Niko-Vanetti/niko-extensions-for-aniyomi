@@ -6,7 +6,7 @@ const mangayomiSources = [{
     "iconUrl": "https://www3.seriesmetro.net/favicon.ico",
     "typeSource": "single",
     "itemType": 1,
-    "version": "0.1.4",
+    "version": "0.1.8",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "anime/src/es/metroseries.js"
@@ -25,7 +25,7 @@ class DefaultExtension extends MProvider {
         const doc = new Document(res.body);
         const list = [];
         for (const el of doc.select(".post")) {
-            const a = el.selectFirst(".lnk-blk") || el.selectFirst("a[href]");
+            const a = el.selectFirst(".lnk-blk") || el.selectFirst("a");
             if (!a) continue;
             let link = a.getHref || "";
             if (link.startsWith(this.source.baseUrl)) link = link.substring(this.source.baseUrl.length);
@@ -36,7 +36,7 @@ class DefaultExtension extends MProvider {
             if (!name || !link) continue;
             list.push({ name, imageUrl, link });
         }
-        const hasNextPage = doc.selectFirst(".nav-links .current ~ a") != null;
+        const hasNextPage = list.length >= 12;
         return { list, hasNextPage };
     }
     async getPopular(page) { return await this.parseCatalog(`${this.source.baseUrl}/cartelera-series/page/${page}`); }
