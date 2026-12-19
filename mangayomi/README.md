@@ -1,6 +1,6 @@
 # Niko Extensions para Mangayomi
 
-Índices y extensiones JavaScript para **Mangayomi** (Windows / Android / iOS / macOS).
+Índices y extensiones JavaScript propias para **Mangayomi** (Windows / Android / iOS / macOS).
 
 ## URLs de repositorio
 
@@ -13,10 +13,10 @@
   https://raw.githubusercontent.com/Niko-Vanetti/niko-extensions-for-aniyomi/main/mangayomi/index.json
   ```
 
-## Fuentes incluidas
+## Fuentes incluidas (solo fuentes propias)
 
-- **Anime (`anime_index.json`):** `Latanime`, `AnimeAV1`, `TioAnime`.
-- **Manga (`index.json`):** `MangaDex` (alojado aquí) + 37 fuentes en español compatibles con Mangayomi.
+- **Anime (`anime_index.json`):** `Latanime`, `AnimeAV1`.
+- **Manga (`index.json`):** `MangaDex` (`es`).
 
 ## Cómo usarlas
 

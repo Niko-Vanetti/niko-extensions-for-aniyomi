@@ -25,11 +25,11 @@ En Aniyomi: **Más → Ajustes → Navegar → Repositorios de extensiones** y p
 
 En Mangayomi: **Más → Ajustes → Explorar → Gestionar URLs del repositorio** y pega cada enlace en su sección:
 
-- **Anime** (`mangayomi/anime_index.json` — `Latanime`, `AnimeAV1`, `TioAnime`):
+- **Anime** (`mangayomi/anime_index.json` — `Latanime`, `AnimeAV1`):
   ```text
   https://raw.githubusercontent.com/Niko-Vanetti/niko-extensions-for-aniyomi/main/mangayomi/anime_index.json
   ```
-- **Manga** (`mangayomi/index.json` — `MangaDex` + 37 fuentes en español):
+- **Manga** (`mangayomi/index.json` — `MangaDex`):
   ```text
   https://raw.githubusercontent.com/Niko-Vanetti/niko-extensions-for-aniyomi/main/mangayomi/index.json
   ```
@@ -69,17 +69,18 @@ Después de añadir los enlaces:
 | MangaOni | `1.5.1` | `es` |
 | ZonaTMO.org (unoriginal) | `1.5.5` | `es` |
 
-### Mangayomi — Anime (`mangayomi/anime_index.json`, 3 fuentes JS)
+### Mangayomi — Anime (`mangayomi/anime_index.json`, 2 fuentes JS)
 
 | Extensión | Versión | Idioma | Sitio |
 | --- | --- | --- | --- |
 | Latanime | `0.1.0` | `es` | `latanime.org` |
 | AnimeAV1 | `0.1.0` | `es` | `animeav1.com` |
-| TioAnime | `0.1.12` | `es` | `tioanime.com` |
 
-### Mangayomi — Manga (`mangayomi/index.json`, 38 fuentes)
+### Mangayomi — Manga (`mangayomi/index.json`, 1 fuente JS)
 
-Incluye **MangaDex** (`es`, alojado en este repo) más 37 fuentes en español compatibles con Mangayomi.
+| Extensión | Versión | Idioma | Sitio |
+| --- | --- | --- | --- |
+| MangaDex | `0.1.4` | `es` | `mangadex.org` |
 
 ---
 
